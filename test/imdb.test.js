@@ -201,3 +201,26 @@ test("IMDb CloudFront Policy expiry is decoded with its custom Base64 alphabet",
   })).toString("base64").replace(/\+/g,"-").replace(/=/g,"_").replace(/\//g,"~");
   assert.equal(cacheLifetimeForUrl("https://cdn.example/trailer.mp4?Policy="+encodeURIComponent(policy),now,1800),1800);
 });
+
+test("IMDb retries title-page lookup when GraphQL playback URLs cannot be resolved", async () => {
+  const pageHtml = '<script id="__NEXT_DATA__">' + JSON.stringify({
+    props:{pageProps:{aboveTheFoldData:{primaryVideos:{edges:[{node:{
+      id:"vi123456789",playbackURLs:[enc("DEF_1080p")]
+    }}]}}}}
+  }) + '</script>';
+  const fetchImpl = async (url) => {
+    const value = String(url);
+    if (value.includes("graphql.imdb.com")) return {ok:true,status:200,json:async()=>({
+      data:{title:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[{
+        url:"https://cdn.example/master.m3u8",videoMimeType:"M3U8",videoDefinition:"DEF_AUTO"
+      }]}}]}}}
+    })};
+    if (value === "https://cdn.example/master.m3u8") return {ok:false,status:503};
+    if (value.includes("/title/tt1234567/")) return {ok:true,status:200,text:async()=>pageHtml};
+    throw new Error("unexpected request: " + value);
+  };
+  const provider = createImdbProvider({fetchImpl});
+  const result = await provider.resolve({imdbId:"tt1234567"});
+  assert.equal(result[0].source,"IMDb");
+  assert.match(result[0].url,/1080p\.mp4$/);
+});
