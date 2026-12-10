@@ -15,7 +15,10 @@ import {
 const enc = (definition, ext = "mp4", mime = "MP4") => ({
   url: "https://imdb-video.media-imdb.com/vi123456789/" + definition + "." + ext,
   videoMimeType: mime,
-  videoDefinition: definition
+  videoDefinition: definition,
+  height: heightOf(definition),
+  mp4: true,
+  hls: false
 });
 
 test("IMDb GraphQL query response parses the primary trailer and playback encodings", () => {
