@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(await readFile(join(here, "../manifest.json"), "utf8"));
 const cache = new MemoryCache(config.cacheTtlSeconds);
 const providers = [
-  createImdbProvider({ timeoutMs: config.requestTimeoutMs }),
+  createImdbProvider({ timeoutMs: 4000 }),
   createTmdbProvider({ apiKey: config.tmdbApiKey, timeoutMs: config.requestTimeoutMs })
 ];
 
@@ -31,7 +31,7 @@ async function resolveWithTimeout(provider, parsed) {
     return await Promise.race([
       provider.resolve(parsed),
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error("provider timeout")), config.requestTimeoutMs);
+        timer = setTimeout(() => reject(new Error("provider timeout")), provider.timeoutMs || config.requestTimeoutMs);
       })
     ]);
   } finally {
@@ -81,30 +81,35 @@ const server = createServer(async (req, res) => {
   const cached = cache.get(cacheKey);
   if (cached) return sendJson(res, { streams: cached }, cached.some(item => item.url) ? 300 : config.cacheTtlSeconds);
 
-  const streams = [];
   let cacheTtl = config.cacheTtlSeconds;
-  for (const provider of providers) {
-    try {
-      const result = await resolveWithTimeout(provider, parsed);
-      for (const item of result) {
-        if (item.cacheTtlSeconds) cacheTtl = Math.min(cacheTtl, item.cacheTtlSeconds);
-        if (item.url) {
-          const ttl = signedUrlTtl(item.url);
-          if (ttl !== null) cacheTtl = Math.min(cacheTtl, ttl);
-        }
-        if (item.ytId && !streams.some(s => s.ytId === item.ytId)) {
-          streams.push({ name: item.name, title: item.title, ytId: item.ytId });
-        } else if (item.url && !streams.some(s => s.url === item.url)) {
-          streams.push({ name: item.name, title: item.title, url: item.url });
+  // Resolve sources concurrently to stay within Nuvio's 30-second request target.
+  // Promise.all preserves provider declaration order in the merged stream list.
+  const resolved = await Promise.all(providers.map(async provider => {
+    try { return await resolveWithTimeout(provider, parsed); }
+    catch (error) { console.warn('[' + provider.name + '] ' + error.message); return []; }
+  }));
+  const streams = [];
+  for (const result of resolved) {
+    for (const item of result) {
+      if (item.cacheTtlSeconds) cacheTtl = Math.min(cacheTtl, item.cacheTtlSeconds);
+      if (item.url) {
+        const expiry = /[?&](?:expires?|Expires)=(\\d+)/i.exec(item.url);
+        if (expiry) {
+          const epoch = Number(expiry[1]);
+          const expiresAt = epoch > 100_000_000_000 ? epoch : epoch * 1000;
+          const seconds = Math.floor((expiresAt - Date.now() - 900_000) / 1000);
+          if (Number.isFinite(seconds)) cacheTtl = Math.min(cacheTtl, Math.max(0, seconds));
         }
       }
-    } catch (error) {
-      console.warn(`[${provider.name}] ${error.message}`);
+      if (item.ytId && !streams.some(s => s.ytId === item.ytId)) {
+        streams.push({ name: item.name, title: item.title, ytId: item.ytId });
+      } else if (item.url && !streams.some(s => s.url === item.url)) {
+        streams.push({ name: item.name, title: item.title, url: item.url });
+      }
     }
   }
-  const responseTtl = streams.length ? cacheTtl : 300;
-  cache.set(cacheKey, streams, responseTtl);
-  return sendJson(res, { streams }, responseTtl);
+  cache.set(cacheKey, streams, streams.length ? cacheTtl : 300);
+  return sendJson(res, { streams }, streams.length ? cacheTtl : 300);
 });
 
 server.listen(config.port, () => {
