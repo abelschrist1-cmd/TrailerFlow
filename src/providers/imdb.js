@@ -153,6 +153,7 @@ function createBackoff(now = Date.now) {
         failures = 0;
         pausedUntil = now() + FAILURE_BACKOFF_MS;
       }
+    }
   };
 }
 
