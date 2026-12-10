@@ -283,9 +283,8 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
       if (result.status === "pending") {
         try {
           result = await lookupTitlePage(imdbId);
-        } catch (error) {
-          if (error.refused) backoff.refused();
-          else backoff.failed();
+        } catch {
+          // Page fallback failures do not count as data-service failures.
           return [];
         }
       }
