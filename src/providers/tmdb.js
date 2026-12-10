@@ -22,7 +22,7 @@ export function createTmdbProvider({ apiKey, timeoutMs }) {
     name: "TMDB",
     async resolve({ imdbId, season }) {
       if (!apiKey) return [];
-      const found = await tmdbFetch(`/find/${encodeURIComponent(imdbId)}`, apiKey, timeoutMs);
+      const found = await tmdbFetch(`/find/${encodeURIComponent(imdbId)}?external_source=imdb_id`, apiKey, timeoutMs);
       const movie = found.movie_results?.[0];
       const show = found.tv_results?.[0];
       if (movie) {
