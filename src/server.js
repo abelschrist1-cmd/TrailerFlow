@@ -39,6 +39,20 @@ async function resolveWithTimeout(provider, parsed) {
   }
 }
 
+function signedUrlTtl(url) {
+  try {
+    const parsed = new URL(url);
+    const expiry = parsed.searchParams.get("Expires")
+      || parsed.searchParams.get("expires")
+      || parsed.searchParams.get("expire");
+    if (!expiry || !/^\\d+$/.test(expiry)) return null;
+    const remaining = Number(expiry) - Math.floor(Date.now() / 1000) - 900;
+    return Number.isFinite(remaining) ? Math.max(60, remaining) : null;
+  } catch {
+    return null;
+  }
+}
+
 const server = createServer(async (req, res) => {
   if (req.method === "OPTIONS") {
     res.writeHead(204, {
@@ -50,7 +64,7 @@ const server = createServer(async (req, res) => {
   }
   const url = new URL(req.url || "/", "http://localhost");
   if (url.pathname === "/manifest.json") return sendJson(res, manifest, 3600);
-  const match = url.pathname.match(/^\/stream\/(movie|series)\/([^/]+)\.json$/);
+  const match = url.pathname.match(/^\\/stream\\/(movie|series)\\/([^/]+)\\.json$/);
   if (!match) {
     res.writeHead(404, { "access-control-allow-origin": "*" });
     return res.end("Not found");
@@ -66,10 +80,16 @@ const server = createServer(async (req, res) => {
   if (cached) return sendJson(res, { streams: cached }, config.cacheTtlSeconds);
 
   const streams = [];
+  let cacheTtl = config.cacheTtlSeconds;
   for (const provider of providers) {
     try {
       const result = await resolveWithTimeout(provider, parsed);
       for (const item of result) {
+        if (item.cacheTtlSeconds) cacheTtl = Math.min(cacheTtl, item.cacheTtlSeconds);
+        if (item.url) {
+          const ttl = signedUrlTtl(item.url);
+          if (ttl !== null) cacheTtl = Math.min(cacheTtl, ttl);
+        }
         if (item.ytId && !streams.some(s => s.ytId === item.ytId)) {
           streams.push({ name: item.name, title: item.title, ytId: item.ytId });
         } else if (item.url && !streams.some(s => s.url === item.url)) {
@@ -80,8 +100,9 @@ const server = createServer(async (req, res) => {
       console.warn(`[${provider.name}] ${error.message}`);
     }
   }
-  cache.set(cacheKey, streams);
-  return sendJson(res, { streams }, streams.length ? config.cacheTtlSeconds : 300);
+  const responseTtl = streams.length ? cacheTtl : 300;
+  cache.set(cacheKey, streams, responseTtl);
+  return sendJson(res, { streams }, responseTtl);
 });
 
 server.listen(config.port, () => {
