@@ -280,9 +280,11 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
         }
       }
 
+      let usedTitlePage = false;
       if (result.status === "pending") {
         try {
           result = await lookupTitlePage(imdbId);
+          usedTitlePage = true;
         } catch {
           // Page fallback failures do not count as data-service failures.
           return [];
@@ -290,10 +292,27 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
       }
       if (result.status === "missing" || result.status !== "found") return [];
 
-      const selected = await selectPlayback(result.video, fetchImpl);
-      if (!selected) return [];
-      const ttl = cacheLifetimeForUrl(selected.url, now(), 1800);
-      if (ttl < 60) return [];
+      let selected = await selectPlayback(result.video, fetchImpl);
+      let ttl = selected ? cacheLifetimeForUrl(selected.url, now(), 1800) : 0;
+      // Arc retries through the title page when the data-service answer cannot
+      // yield a usable stream (for example, an unavailable HLS master).
+      if ((!selected || ttl < 60) && !usedTitlePage) {
+        try {
+          const pageResult = await lookupTitlePage(imdbId);
+          usedTitlePage = true;
+          if (pageResult.status === "found") {
+            const pageSelection = await selectPlayback(pageResult.video, fetchImpl);
+            const pageTtl = pageSelection ? cacheLifetimeForUrl(pageSelection.url, now(), 1800) : 0;
+            if (pageSelection && pageTtl >= 60) {
+              selected = pageSelection;
+              ttl = pageTtl;
+            }
+          }
+        } catch {
+          // Keep the result inconclusive; the TMDB provider can still answer.
+        }
+      }
+      if (!selected || ttl < 60) return [];
       const isLowResolution = selected.height < 720;
       return [{
         name: "TrailerFlow · IMDb",
