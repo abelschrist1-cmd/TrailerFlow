@@ -45,7 +45,7 @@ function signedUrlTtl(url) {
     const expiry = parsed.searchParams.get("Expires")
       || parsed.searchParams.get("expires")
       || parsed.searchParams.get("expire");
-    if (!expiry || !/^\\d+$/.test(expiry)) return null;
+    if (!expiry || !/^[0-9]+$/.test(expiry)) return null;
     const remaining = Number(expiry) - Math.floor(Date.now() / 1000) - 900;
     return Number.isFinite(remaining) ? Math.max(60, remaining) : null;
   } catch {
@@ -64,20 +64,22 @@ const server = createServer(async (req, res) => {
   }
   const url = new URL(req.url || "/", "http://localhost");
   if (url.pathname === "/manifest.json") return sendJson(res, manifest, 3600);
-  const match = url.pathname.match(/^\\/stream\\/(movie|series)\\/([^/]+)\\.json$/);
-  if (!match) {
+
+  const parts = url.pathname.split("/");
+  if (parts.length !== 4 || parts[1] !== "stream" || !["movie", "series"].includes(parts[2]) || !parts[3].endsWith(".json")) {
     res.writeHead(404, { "access-control-allow-origin": "*" });
     return res.end("Not found");
   }
 
-  const [, type, encodedId] = match;
+  const type = parts[2];
+  const encodedId = parts[3].slice(0, -5);
   let parsed;
   try { parsed = parseVideoId(encodedId); } catch { parsed = null; }
   if (!parsed) return sendJson(res, { streams: [] }, 60);
 
   const cacheKey = `${type}:${parsed.imdbId}:${parsed.season ?? ""}:${parsed.episode ?? ""}`;
   const cached = cache.get(cacheKey);
-  if (cached) return sendJson(res, { streams: cached }, config.cacheTtlSeconds);
+  if (cached) return sendJson(res, { streams: cached }, cached.some(item => item.url) ? 300 : config.cacheTtlSeconds);
 
   const streams = [];
   let cacheTtl = config.cacheTtlSeconds;
