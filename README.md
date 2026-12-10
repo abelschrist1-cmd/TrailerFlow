@@ -6,23 +6,53 @@ TrailerFlow is a standalone stream addon. It adds trailer playback options witho
 
 ## Status
 
-Early development. The Nuvio protocol foundation, IMDb GraphQL adapter, and TMDB fallback are in place. The IMDb integration uses an undocumented IMDb data-service endpoint observed in Nuvio Arc's public source code. It is experimental, not an official IMDb API, and may change or refuse requests.
+Early development. The Nuvio protocol foundation, IMDb resolver, and TMDB fallback are implemented with regression tests. IMDb discovery follows the publicly visible resolver flow in Nuvio Arc as closely as a server-side addon can. The underlying IMDb GraphQL endpoint is undocumented and is not an official public API, so compatibility cannot be guaranteed.
 
 ## Resolution order
 
-1. **IMDb** — primary trailer source, preferring the highest verified HD encoding.
-2. **TMDB** — fallback trailer metadata, returned as YouTube playback IDs.
-3. **Future providers** — optional adapters can be added without changing the Nuvio route.
+1. **IMDb** — primary trailer source; choose the best verified playable rendition.
+2. **TMDB** — YouTube trailer fallback when IMDb has no usable HD source.
+3. **IMDb SD** — last resort only when neither IMDb HD nor another provider returns a trailer.
 
 The addon does not invent trailer IDs or label unrelated clips as official trailers.
+
+## IMDb resolver: findings and implementation
+
+The public Nuvio Arc source documents this flow:
+
+1. POST to https://api.graphql.imdb.com/.
+2. Send the x-imdb-client-name: nuvio-tv header.
+3. Query title(id: $id) with primaryVideos(first: 1), then read each node's id and playbackURLs (url, videoMimeType, videoDefinition).
+4. If the data service refuses, times out, returns GraphQL errors, or has no usable encodings, Arc falls back to the public IMDb title page in an in-app WebView.
+5. The title page's __NEXT_DATA__ contains primaryVideos. If it provides a video ID but no inline playback URLs, Arc opens /video/{videoId}/ and reads props.pageProps.videoPlaybackData.video.
+6. The playback selector compares progressive MP4 files and HLS master playlists. A 4K progressive MP4 can be used immediately. Otherwise it checks up to two distinct HLS masters within a short budget, keeps the master URL (preserving separate audio groups), chooses HLS only when its verified resolution is higher than the best progressive MP4, and prefers MP4 at equal resolution.
+7. SD MP4 is held as a last resort only after the HD candidates have been conclusively inspected.
+
+TrailerFlow implements steps 1–3, a bounded server-side version of steps 4–5, and the encoding-selection rules in step 6. The WebView itself cannot be reproduced in a generic server addon. IMDb may serve a bot challenge or refuse server-side page requests; TrailerFlow does not evade that protection. In that case the provider returns no IMDb result and TMDB can take over.
+
+### Backoff and cache behavior
+
+- IMDb data-service refusal (HTTP 401/403/429 or GraphQL errors): pause data-service calls for 30 minutes, but still permit the public-page fallback.
+- Two consecutive transient data-service failures: pause data-service calls for five minutes.
+- IMDb success cache: up to 30 minutes.
+- IMDb SD fallback cache: up to five minutes.
+- Empty lookups: five minutes.
+- Signed media URL expiry is recognized from common query/path expiry fields and CloudFront policy data, with a 15-minute safety margin.
+
+## TMDB fallback
+
+TMDB maps the supplied IMDb title ID using its Find endpoint, then asks for the movie, TV-show, or season video list. Official trailers rank ahead of teasers and unofficial results. TMDB video records are returned as YouTube IDs; they are not IMDb-hosted MP4 files.
+
+Nuvio's protocol documents ytId, but a recent app issue reports that ytId-only stream entries may not launch in some builds. This is a Nuvio client compatibility issue rather than a trailer lookup failure. Direct IMDb MP4/HLS URLs are the preferred path.
 
 ## Current implementation
 
 - Nuvio manifest and stream endpoint.
 - Movie and series IMDb IDs, including encoded episode IDs (tt…:season:episode).
-- IMDb primary-video GraphQL lookup, HD MP4/HLS selection, and SD last resort.
-- TMDB IMDb-ID mapping and YouTube trailer fallback.
-- CORS, provider timeouts, in-memory caching, and signed-URL-aware cache limits.
+- IMDb GraphQL primary-video lookup and public-page fallback.
+- MP4/HLS quality selection and signed-URL-aware caching.
+- TMDB IMDb-ID mapping and YouTube fallback.
+- CORS, provider timeouts, in-memory cache, Dockerfile, and Node test suite.
 - No catalog or metadata resources; TrailerFlow does not compete with metadata addons.
 
 ## Requirements
@@ -32,22 +62,20 @@ The addon does not invent trailer IDs or label unrelated clips as official trail
 
 ## Run locally
 
-```bash
-npm install
-cp .env.example .env
-# Add TMDB_API_KEY to .env if you want TMDB fallback
-npm start
-```
+    npm install
+    cp .env.example .env
+    # Add TMDB_API_KEY to .env if you want TMDB fallback
+    npm start
 
 Open http://localhost:7000/manifest.json.
+
+Run tests with npm test.
 
 ## Install in Nuvio
 
 Deploy the service to an HTTPS host, then add its manifest URL in Settings → Content & Discovery → Addons:
 
-```
-https://YOUR-HOST/manifest.json
-```
+    https://YOUR-HOST/manifest.json
 
 ## Configuration
 
@@ -55,26 +83,22 @@ https://YOUR-HOST/manifest.json
 |---|---:|---|
 | PORT | 7000 | HTTP port |
 | TMDB_API_KEY | — | TMDB v3 API key |
-| REQUEST_TIMEOUT_MS | 6500 | Provider request timeout |
+| REQUEST_TIMEOUT_MS | 6500 | TMDB provider timeout |
 | CACHE_TTL_SECONDS | 21600 | Default successful-result cache duration |
 
-## IMDb research
+## Research references
 
-Nuvio Arc's public source shows a GraphQL request to https://api.graphql.imdb.com/ for a title's primaryVideos, followed by selection of the available playback encodings. Arc can also fall back to reading the public IMDb title/video page in an in-app WebView when the data-service answer is inconclusive. TrailerFlow currently implements the GraphQL path only; it does not reproduce that WebView fallback.
-
-Arc's home-preview behavior is separate: its release notes describe trying YouTube first and using IMDb when YouTube refuses playback. TrailerFlow's addon resolution order is intentionally IMDb first, then TMDB.
-
-The GraphQL endpoint is undocumented and is not an official public IMDb API contract. It may change, rate-limit, or refuse third-party requests. TrailerFlow uses bounded requests and fails closed; it does not bypass authentication, scrape protected sessions, or fabricate media URLs.
-
-Research references:
 - [Arc IMDb API client](https://github.com/ysosrs123/NuvioTV-Fork/blob/main/app/src/main/java/com/nuvio/tv/data/trailer/ImdbTrailerApi.kt)
 - [Arc IMDb resolver](https://github.com/ysosrs123/NuvioTV-Fork/blob/main/app/src/main/java/com/nuvio/tv/data/trailer/ImdbTrailerResolver.kt)
-- [Arc release notes](https://github.com/ysosrs123/NuvioTV-Fork/releases)
+- [Arc playback selector](https://github.com/ysosrs123/NuvioTV-Fork/blob/main/app/src/main/java/com/nuvio/tv/data/trailer/ImdbStreamSelector.kt)
+- [Arc video data parser](https://github.com/ysosrs123/NuvioTV-Fork/blob/main/app/src/main/java/com/nuvio/tv/data/trailer/ImdbTrailerData.kt)
+- [Arc signed URL expiry handling](https://github.com/ysosrs123/NuvioTV-Fork/blob/main/app/src/main/java/com/nuvio/tv/data/trailer/TrailerLinkExpiry.kt)
 - [Nuvio addon protocol](https://nuvio.tv/docs/addon-protocol)
+- [TMDB Find documentation](https://developer.themoviedb.org/docs/finding-data)
 
 ## Deployment
 
-A Dockerfile is included. The GitHub Actions workflow runs the Node test suite on pushes and pull requests to main.
+A Dockerfile is included. GitHub Actions is configured to run the Node test suite on pushes and pull requests to main.
 
 ## License
 
