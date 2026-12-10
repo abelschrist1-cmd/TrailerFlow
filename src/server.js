@@ -82,6 +82,7 @@ const server = createServer(async (req, res) => {
   if (cached) return sendJson(res, { streams: cached }, cached.some(item => item.url) ? 300 : config.cacheTtlSeconds);
 
   let cacheTtl = config.cacheTtlSeconds;
+  let fallbackTtl = 300;
   // Resolve sources concurrently to stay within Nuvio's 30-second request target.
   // Promise.all preserves provider declaration order in the merged stream list.
   const resolved = await Promise.all(providers.map(async provider => {
@@ -89,24 +90,24 @@ const server = createServer(async (req, res) => {
     catch (error) { console.warn('[' + provider.name + '] ' + error.message); return []; }
   }));
   const streams = [];
+  const lowResolutionFallbacks = [];
   for (const result of resolved) {
     for (const item of result) {
-      if (item.cacheTtlSeconds) cacheTtl = Math.min(cacheTtl, item.cacheTtlSeconds);
-      if (item.url) {
-        const expiry = /[?&](?:expires?|Expires)=(\\d+)/i.exec(item.url);
-        if (expiry) {
-          const epoch = Number(expiry[1]);
-          const expiresAt = epoch > 100_000_000_000 ? epoch : epoch * 1000;
-          const seconds = Math.floor((expiresAt - Date.now() - 900_000) / 1000);
-          if (Number.isFinite(seconds)) cacheTtl = Math.min(cacheTtl, Math.max(0, seconds));
-        }
+      const target = item.fallback ? lowResolutionFallbacks : streams;
+      if (item.cacheTtlSeconds) {
+        if (item.fallback) fallbackTtl = Math.min(fallbackTtl, item.cacheTtlSeconds);
+        else cacheTtl = Math.min(cacheTtl, item.cacheTtlSeconds);
       }
-      if (item.ytId && !streams.some(s => s.ytId === item.ytId)) {
-        streams.push({ name: item.name, title: item.title, ytId: item.ytId });
-      } else if (item.url && !streams.some(s => s.url === item.url)) {
-        streams.push({ name: item.name, title: item.title, url: item.url });
+      if (item.ytId && !target.some(s => s.ytId === item.ytId)) {
+        target.push({ name: item.name, title: item.title, ytId: item.ytId });
+      } else if (item.url && !target.some(s => s.url === item.url)) {
+        target.push({ name: item.name, title: item.title, url: item.url });
       }
     }
+  }
+  if (streams.length === 0 && lowResolutionFallbacks.length) {
+    streams.push(...lowResolutionFallbacks);
+    cacheTtl = fallbackTtl;
   }
   cache.set(cacheKey, streams, streams.length ? cacheTtl : 300);
   return sendJson(res, { streams }, streams.length ? cacheTtl : 300);
