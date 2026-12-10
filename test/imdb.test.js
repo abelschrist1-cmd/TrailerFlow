@@ -169,3 +169,26 @@ test("IMDb signed URL expiry supports path-style expiry markers", () => {
   const expiry = Math.floor((now + 40 * 60_000) / 1000);
   assert.equal(cacheLifetimeForUrl("https://cdn.example/expire/"+expiry+"/trailer.mp4",now,1800),1500);
 });
+
+test("two transient API failures pause API calls while title-page fallback stays active", async () => {
+  let now = 1_800_000_000_000;
+  let apiCalls = 0;
+  let pageCalls = 0;
+  const fetchImpl = async (url) => {
+    if (String(url).includes("graphql.imdb.com")) {
+      apiCalls += 1;
+      return {ok:false,status:500};
+    }
+    pageCalls += 1;
+    return {ok:true,status:200,text:async()=>"<html>challenge</html>"};
+  };
+  const provider = createImdbProvider({fetchImpl,now:()=>now});
+  await provider.resolve({imdbId:"tt1234567"});
+  await provider.resolve({imdbId:"tt1234568"});
+  await provider.resolve({imdbId:"tt1234569"});
+  assert.equal(apiCalls,2);
+  assert.equal(pageCalls,3);
+  now += 5 * 60_000;
+  await provider.resolve({imdbId:"tt1234570"});
+  assert.equal(apiCalls,3);
+});
