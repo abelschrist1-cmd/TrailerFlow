@@ -6,7 +6,7 @@ const QUERY = `query TitleTrailer($id: ID!) {
       edges {
         node {
           id
-          playbackURLs { url videoMimeType videoDefinition displayName { value } }
+          playbackURLs { url videoMimeType videoDefinition }
         }
       }
     }
@@ -249,6 +249,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
 
   return {
     name: "IMDb",
+    timeoutMs: 22_000,
     async resolve({ imdbId }) {
       if (!/^tt\d{7,10}$/.test(imdbId) || !backoff.allowed()) return [];
       let result;
