@@ -10,7 +10,7 @@ export class MemoryCache {
     }
     return entry.value;
   }
-  set(key, value) {
-    this.#entries.set(key, { value, expiresAt: Date.now() + this.ttlMs });
+  set(key, value, ttlSeconds = this.ttlMs / 1000) {
+    this.#entries.set(key, { value, expiresAt: Date.now() + ttlSeconds * 1000 });
   }
 }
