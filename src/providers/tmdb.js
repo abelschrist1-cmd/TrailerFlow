@@ -1,0 +1,56 @@
+function rankVideos(videos) {
+  const eligible = videos.filter(v => v.site === "YouTube" && v.key && ["Trailer", "Teaser"].includes(v.type));
+  eligible.sort((a, b) =>
+    Number(b.official === true) - Number(a.official === true) ||
+    Number(b.type === "Trailer") - Number(a.type === "Trailer") ||
+    Number(b.size || 0) - Number(a.size || 0) ||
+    String(b.published_at || "").localeCompare(String(a.published_at || ""))
+  );
+  return eligible;
+}
+
+async function tmdbFetch(path, apiKey, timeoutMs) {
+  const url = new URL(`https://api.themoviedb.org/3${path}`);
+  url.searchParams.set("api_key", apiKey);
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+  if (!response.ok) throw new Error(`TMDB responded ${response.status}`);
+  return response.json();
+}
+
+export function createTmdbProvider({ apiKey, timeoutMs }) {
+  return {
+    name: "TMDB",
+    async resolve({ imdbId, season }) {
+      if (!apiKey) return [];
+      const found = await tmdbFetch(`/find/${encodeURIComponent(imdbId)}`, apiKey, timeoutMs);
+      const movie = found.movie_results?.[0];
+      const show = found.tv_results?.[0];
+      if (movie) {
+        const data = await tmdbFetch(`/movie/${movie.id}/videos`, apiKey, timeoutMs);
+        return rankVideos(data.results || []).map(v => ({
+          name: "TrailerFlow · TMDB",
+          title: `${v.type === "Trailer" ? "Trailer" : "Teaser"} · ${v.name || "YouTube"}`,
+          ytId: v.key,
+          source: "TMDB",
+          type: v.type,
+          official: Boolean(v.official)
+        }));
+      }
+      if (show) {
+        const path = season === null
+          ? `/tv/${show.id}/videos`
+          : `/tv/${show.id}/season/${season}/videos`;
+        const data = await tmdbFetch(path, apiKey, timeoutMs);
+        return rankVideos(data.results || []).map(v => ({
+          name: "TrailerFlow · TMDB",
+          title: `${v.type === "Trailer" ? "Trailer" : "Teaser"} · ${v.name || "YouTube"}`,
+          ytId: v.key,
+          source: "TMDB",
+          type: v.type,
+          official: Boolean(v.official)
+        }));
+      }
+      return [];
+    }
+  };
+}
