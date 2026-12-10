@@ -153,7 +153,6 @@ function createBackoff(now = Date.now) {
         failures = 0;
         pausedUntil = now() + FAILURE_BACKOFF_MS;
       }
-    }
   };
 }
 
@@ -265,7 +264,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
     name: "IMDb",
     timeoutMs: 22_000,
     async resolve({ imdbId }) {
-      if (!/^tt\\d+$/.test(imdbId)) return [];
+      if (!/^tt\d+$/.test(imdbId)) return [];
       let result = { status: "pending" };
 
       // A refused/failed data-service request pauses only the API. The public page
