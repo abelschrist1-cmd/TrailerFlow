@@ -24,7 +24,7 @@ Provider adapters expose:
 }
 ```
 
-Providers are queried in declared order. TrailerFlow currently places the IMDb adapter first, followed by TMDB. The IMDb adapter deliberately returns no result until a stable, permitted resolver is identified. TMDB maps IMDb IDs with its Find endpoint and requests movie, show, or season video metadata. TMDB-hosted YouTube IDs are returned as Nuvio playback items.
+Providers are queried in declared order. TrailerFlow currently places the IMDb adapter first, followed by TMDB. The IMDb adapter queries IMDb's undocumented GraphQL data service for a title's primary video and chooses the best available playback encoding (HD MP4 first, then an HLS master with HD variants, then SD MP4). TMDB maps IMDb IDs with its Find endpoint and requests movie, show, or season video metadata. TMDB-hosted YouTube IDs are returned as Nuvio playback items.
 
 ## Matching rules
 
