@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(await readFile(join(here, "../manifest.json"), "utf8"));
 const cache = new MemoryCache(config.cacheTtlSeconds);
 const providers = [
-  createImdbProvider(),
+  createImdbProvider({ timeoutMs: config.requestTimeoutMs }),
   createTmdbProvider({ apiKey: config.tmdbApiKey, timeoutMs: config.requestTimeoutMs })
 ];
 
