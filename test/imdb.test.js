@@ -192,3 +192,12 @@ test("two transient API failures pause API calls while title-page fallback stays
   await provider.resolve({imdbId:"tt1234570"});
   assert.equal(apiCalls,3);
 });
+
+test("IMDb CloudFront Policy expiry is decoded with its custom Base64 alphabet", () => {
+  const now = 1_800_000_000_000;
+  const expiry = Math.floor((now + 50 * 60_000) / 1000);
+  const policy = Buffer.from(JSON.stringify({
+    Statement:[{Condition:{DateLessThan:{"AWS:EpochTime":expiry}}}]
+  })).toString("base64").replace(/\+/g,"-").replace(/=/g,"_").replace(/\//g,"~");
+  assert.equal(cacheLifetimeForUrl("https://cdn.example/trailer.mp4?Policy="+encodeURIComponent(policy),now,1800),1800);
+});
