@@ -190,7 +190,7 @@ async function requestHtml(fetchImpl, url, timeoutMs) {
   return html;
 }
 
-async function selectPlayback(video, fetchImpl) {
+export async function selectPlayback(video, fetchImpl) {
   const mp4 = selectMp4(video.encodings, 720);
   // Arc skips manifest inspection when it already has a progressive 4K file.
   if (mp4 && mp4.height >= 2160) return mp4;
