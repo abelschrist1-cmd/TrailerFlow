@@ -118,7 +118,7 @@ function expiryFromUrl(url) {
   try {
     const parsed = new URL(url);
     const params = parsed.searchParams;
-    let value = params.get("Expires") || params.get("expires") || params.get("expire");
+    let value = params.get("Expires") || params.get("expires") || params.get("expire") || /\/expire\/(\d+)(?:\/|$)/i.exec(parsed.pathname)?.[1];
     if (!value && params.has("Policy")) {
       const encoded = params.get("Policy").replace(/-/g, "+").replace(/_/g, "/").replace(/~/g, "=");
       const decoded = Buffer.from(encoded, "base64").toString("utf8");
@@ -304,7 +304,6 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
         cacheTtlSeconds: Math.min(ttl, isLowResolution ? 300 : 1800),
         fallback: isLowResolution
       }];
-    }
     }
   };
 }
