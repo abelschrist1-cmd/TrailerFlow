@@ -6,7 +6,7 @@ TrailerFlow is a standalone Stremio-compatible stream addon. It is designed to a
 
 ## Status
 
-Early development. The protocol foundation and TMDB fallback are being implemented first. The IMDb resolver is an explicit integration point, not a claimed working feature: Nuvio Arc's IMDb playback resolver is app-side code and its exact extraction mechanism must be independently verified before it can be reproduced safely and reliably in a server addon.
+Early development. The protocol foundation and both provider adapters are now in place. IMDb discovery uses the same publicly reachable IMDb GraphQL data-service shape documented in Nuvio Arc's source; it is undocumented and may change or refuse requests, so it is treated as an experimental integration rather than an official IMDb API.
 
 ## Planned resolution order
 
@@ -20,7 +20,7 @@ The addon never fabricates a trailer ID or silently treats a teaser, clip, or un
 
 - Nuvio/Stremio `manifest.json` and `stream` endpoint.
 - Movie and series IMDb ID parsing, including episode IDs in `tt…:season:episode` form.
-- TMDB `/find/{imdb_id}` mapping and YouTube trailer lookup.
+- IMDb GraphQL primary-video lookup, with HD-first MP4/HLS selection and SD as a last resort.\n- TMDB `/find/{imdb_id}` mapping and YouTube trailer lookup.
 - CORS and HTTP cache headers.
 - Provider interface, timeouts, safe error handling, and test coverage.
 - No metadata or catalog resources, so TrailerFlow does not compete with metadata addons.
