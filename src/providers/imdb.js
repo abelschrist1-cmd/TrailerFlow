@@ -1,18 +1,24 @@
 const ENDPOINT = "https://api.graphql.imdb.com/";
+const CLIENT_NAME = "nuvio-tv";
 const QUERY = `query TitleTrailer($id: ID!) {
   title(id: $id) {
     primaryVideos(first: 1) {
       edges {
         node {
           id
-          playbackURLs { url videoMimeType videoDefinition }
+          playbackURLs { url videoMimeType videoDefinition displayName { value } }
         }
       }
     }
   }
 }`;
 
-function heightOf(value = "") {
+const TITLE_PAGE_BUDGET_MS = 8_000;
+const VIDEO_PAGE_BUDGET_MS = 5_000;
+const REFUSAL_BACKOFF_MS = 30 * 60_000;
+const FAILURE_BACKOFF_MS = 5 * 60_000;
+
+export function heightOf(value = "") {
   const label = String(value).trim().toUpperCase().replace(/^DEF_/, "");
   if (["4K", "UHD"].includes(label)) return 2160;
   if (["2K", "QHD"].includes(label)) return 1440;
@@ -22,77 +28,258 @@ function heightOf(value = "") {
   return Number(label.match(/\d{3,4}/)?.[0] || 0);
 }
 
-function classify(encoding) {
-  const url = String(encoding.url || "").replaceAll("&amp;", "&");
-  const mime = String(encoding.videoMimeType || "").toLowerCase();
-  const definition = encoding.videoDefinition || encoding.definition || "";
+function classifyEncoding(encoding) {
+  const url = String(encoding?.url || "").replaceAll("&amp;", "&");
+  const mime = String(encoding?.videoMimeType || encoding?.mimeType || "").toLowerCase();
+  const definition = encoding?.videoDefinition || encoding?.displayName?.value || encoding?.definition || "";
   const hls = mime.includes("mpegurl") || mime.includes("m3u8") || /\.m3u8(?:[?#]|$)/i.test(url);
   const mp4 = !hls && (mime.includes("mp4") || /\.mp4(?:[?#]|$)/i.test(url));
   return { url, height: heightOf(definition), hls, mp4 };
 }
 
-async function getJson(url, options, timeoutMs) {
-  const response = await fetch(url, { ...options, signal: AbortSignal.timeout(timeoutMs) });
-  if (!response.ok) throw new Error(`IMDb responded ${response.status}`);
-  return response.json();
+function parseVideoNode(node) {
+  if (!node || typeof node !== "object" || !/^vi\d{6,}$/.test(node.id || "")) return null;
+  const encodings = (Array.isArray(node.playbackURLs) ? node.playbackURLs : [])
+    .map(classifyEncoding)
+    .filter(item => item.url.startsWith("https://") && (item.mp4 || item.hls));
+  return { id: node.id, encodings };
 }
 
-async function bestHls(encoding, timeoutMs) {
+function findPrimaryVideos(value) {
+  if (!value || typeof value !== "object") return null;
+  if (value.primaryVideos && typeof value.primaryVideos === "object") return value.primaryVideos;
+  for (const child of Object.values(value)) {
+    const found = findPrimaryVideos(child);
+    if (found) return found;
+  }
+  return null;
+}
+
+export function parseImdbGraphql(payload) {
+  if (payload?.errors?.length) return { status: "pending" };
+  const edges = payload?.data?.title?.primaryVideos?.edges;
+  if (!Array.isArray(edges)) return { status: "pending" };
+  if (edges.length === 0) return { status: "missing" };
+  const video = parseVideoNode(edges[0]?.node);
+  return video ? { status: "found", video } : { status: "pending" };
+}
+
+export function parseImdbTitlePage(html, imdbId) {
+  const match = String(html).match(/<script[^>]+id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
+  if (!match) return { status: "pending" };
   try {
-    const response = await fetch(encoding.url, { signal: AbortSignal.timeout(timeoutMs) });
-    if (!response.ok) return null;
-    const body = await response.text();
-    if (body.length > 256_000 || !body.trimStart().startsWith("#EXTM3U")) return null;
-    const heights = [...body.matchAll(/RESOLUTION=\d+x(\d+)/g)]
-      .map(match => Number(match[1]))
-      .filter(height => height >= 720);
-    return heights.length ? { ...encoding, height: Math.max(...heights) } : null;
+    const root = JSON.parse(match[1]);
+    const primary = findPrimaryVideos(root);
+    const edges = primary?.edges;
+    if (!Array.isArray(edges)) return { status: "pending" };
+    if (edges.length === 0) return { status: "missing" };
+    const video = parseVideoNode(edges[0]?.node);
+    return video ? { status: "found", video } : { status: "pending" };
+  } catch {
+    return { status: "pending" };
+  }
+}
+
+export function parseImdbVideoPage(html, expectedVideoId) {
+  const match = String(html).match(/<script[^>]+id=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i);
+  if (!match) return { status: "pending" };
+  try {
+    const root = JSON.parse(match[1]);
+    const video = root?.props?.pageProps?.videoPlaybackData?.video;
+    if (!video || (video.id && video.id !== expectedVideoId)) return { status: "pending" };
+    const parsed = parseVideoNode({ ...video, id: video.id || expectedVideoId });
+    return parsed ? { status: "found", video: parsed } : { status: "pending" };
+  } catch {
+    return { status: "pending" };
+  }
+}
+
+export function highestHlsHeight(manifest) {
+  const text = String(manifest || "");
+  if (!text.trimStart().startsWith("#EXTM3U")) return 0;
+  const lines = text.split(/\r?\n/).map(line => line.trim());
+  let highest = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].startsWith("#EXT-X-STREAM-INF:")) continue;
+    const variant = lines[i + 1];
+    if (!variant || variant.startsWith("#")) continue;
+    const height = Number(/(?:^|[:,])RESOLUTION=\d+x(\d+)(?:,|$)/.exec(lines[i])?.[1] || 0);
+    if (height > highest) highest = height;
+  }
+  return highest;
+}
+
+export function selectMp4(encodings, minimumHeight = 720) {
+  return encodings.filter(item => item.mp4 && item.height >= minimumHeight)
+    .sort((a, b) => b.height - a.height)[0] || null;
+}
+
+function expiryFromUrl(url) {
+  try {
+    const parsed = new URL(url);
+    const params = parsed.searchParams;
+    let value = params.get("Expires") || params.get("expires") || params.get("expire");
+    if (!value && params.has("Policy")) {
+      const encoded = params.get("Policy").replace(/-/g, "+").replace(/_/g, "/").replace(/~/g, "=");
+      const decoded = Buffer.from(encoded, "base64").toString("utf8");
+      const policy = JSON.parse(decoded);
+      value = policy?.Statement?.map(s => s?.Condition?.DateLessThan?.["AWS:EpochTime"])
+        .filter(Number.isFinite).sort((a, b) => a - b)[0];
+    }
+    const epoch = Number(value);
+    if (!Number.isFinite(epoch) || epoch <= 0) return null;
+    return epoch > 100_000_000_000 ? epoch : epoch * 1000;
   } catch {
     return null;
   }
 }
 
-export function createImdbProvider({ timeoutMs = 4000 } = {}) {
+export function cacheLifetimeForUrl(url, now = Date.now(), fallbackSeconds = 1800) {
+  const expiresAt = expiryFromUrl(url);
+  if (!expiresAt) return fallbackSeconds;
+  return Math.max(0, Math.min(fallbackSeconds, Math.floor((expiresAt - now - 15 * 60_000) / 1000)));
+}
+
+function createBackoff(now = Date.now) {
+  let failures = 0;
+  let pausedUntil = 0;
+  return {
+    allowed: () => now() >= pausedUntil,
+    succeeded: () => { failures = 0; },
+    refused: () => { failures = 0; pausedUntil = now() + REFUSAL_BACKOFF_MS; },
+    failed: () => {
+      failures += 1;
+      if (failures >= 2) {
+        failures = 0;
+        pausedUntil = now() + FAILURE_BACKOFF_MS;
+      }
+    }
+  };
+}
+
+async function requestJson(fetchImpl, url, options, timeoutMs) {
+  const response = await fetchImpl(url, {
+    ...options,
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (response.status === 401 || response.status === 403 || response.status === 429) {
+    const error = new Error(`IMDb refused request (${response.status})`);
+    error.refused = true;
+    throw error;
+  }
+  if (!response.ok) throw new Error(`IMDb responded ${response.status}`);
+  return response.json();
+}
+
+async function requestHtml(fetchImpl, url, timeoutMs) {
+  const response = await fetchImpl(url, {
+    headers: {
+      "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36",
+      "referer": "https://www.imdb.com/"
+    },
+    redirect: "follow",
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (response.status === 401 || response.status === 403 || response.status === 429) {
+    const error = new Error(`IMDb title page refused request (${response.status})`);
+    error.refused = true;
+    throw error;
+  }
+  if (!response.ok) throw new Error(`IMDb title page responded ${response.status}`);
+  const html = await response.text();
+  if (html.length > 12_000_000) throw new Error("IMDb page exceeded size limit");
+  return html;
+}
+
+async function selectPlayback(video, fetchImpl, timeoutMs) {
+  const mp4 = selectMp4(video.encodings, 720);
+  if (mp4) return mp4;
+
+  const hlsCandidates = video.encodings.filter(item => item.hls).slice(0, 2);
+  let bestHls = null;
+  let manifestChecksComplete = true;
+  for (const encoding of hlsCandidates) {
+    try {
+      const response = await fetchImpl(encoding.url, { signal: AbortSignal.timeout(Math.min(timeoutMs, 2000)) });
+      if (!response.ok) { manifestChecksComplete = false; continue; }
+      const manifest = await response.text();
+      if (manifest.length > 256_000) { manifestChecksComplete = false; continue; }
+      const height = highestHlsHeight(manifest);
+      if (height === 0) { manifestChecksComplete = false; continue; }
+      if (height >= 720 && (!bestHls || height > bestHls.height)) bestHls = { ...encoding, height };
+    } catch {
+      manifestChecksComplete = false;
+    }
+  }
+  if (bestHls) return bestHls;
+
+  // SD is safe only when all available HD manifests were successfully inspected.
+  if (manifestChecksComplete) {
+    return video.encodings.filter(item => item.mp4 && item.height > 0 && item.height < 720)
+      .sort((a, b) => b.height - a.height)[0] || null;
+  }
+  return null;
+}
+
+export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = Date.now } = {}) {
+  const backoff = createBackoff(now);
+
+  async function lookupApi(imdbId) {
+    const payload = await requestJson(fetchImpl, ENDPOINT, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-imdb-client-name": CLIENT_NAME
+      },
+      body: JSON.stringify({ query: QUERY, variables: { id: imdbId } })
+    }, timeoutMs);
+    return parseImdbGraphql(payload);
+  }
+
+  async function lookupTitlePage(imdbId) {
+    const html = await requestHtml(fetchImpl, `https://www.imdb.com/title/${imdbId}/`, TITLE_PAGE_BUDGET_MS);
+    const result = parseImdbTitlePage(html, imdbId);
+    if (result.status !== "found") return result;
+    if (result.video.encodings.length) return result;
+
+    // Arc follows a primary video ID to its video page when inline encodings are absent.
+    const videoHtml = await requestHtml(fetchImpl, `https://www.imdb.com/video/${result.video.id}/`, VIDEO_PAGE_BUDGET_MS);
+    return parseImdbVideoPage(videoHtml, result.video.id);
+  }
+
   return {
     name: "IMDb",
     async resolve({ imdbId }) {
-      const payload = await getJson(ENDPOINT, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-imdb-client-name": "nuvio-tv"
-        },
-        body: JSON.stringify({ query: QUERY, variables: { id: imdbId } })
-      }, timeoutMs);
-
-      if (payload.errors?.length) throw new Error("IMDb data service returned GraphQL errors");
-      const edges = payload.data?.title?.primaryVideos?.edges || [];
-      const video = edges[0]?.node;
-      if (!video?.id || !Array.isArray(video.playbackURLs)) return [];
-
-      const encodings = video.playbackURLs.map(classify).filter(item => item.url.startsWith("https://"));
-      const mp4s = encodings.filter(item => item.mp4 && item.height >= 720);
-      let selected = mp4s.sort((a, b) => b.height - a.height)[0];
-
-      if (!selected) {
-        const hls = encodings.filter(item => item.hls).slice(0, 2);
-        const checked = await Promise.all(hls.map(item => bestHls(item, Math.min(timeoutMs, 2000))));
-        selected = checked.filter(Boolean).sort((a, b) => b.height - a.height)[0];
+      if (!/^tt\d{7,10}$/.test(imdbId) || !backoff.allowed()) return [];
+      let result;
+      try {
+        result = await lookupApi(imdbId);
+        if (result.status === "pending") result = await lookupTitlePage(imdbId);
+        if (result.status === "missing") {
+          backoff.succeeded();
+          return [];
+        }
+        if (result.status !== "found") {
+          backoff.failed();
+          return [];
+        }
+        backoff.succeeded();
+      } catch (error) {
+        if (error.refused) backoff.refused();
+        else backoff.failed();
+        throw error;
       }
 
-      if (!selected) {
-        selected = encodings
-          .filter(item => item.mp4 && item.height > 0 && item.height < 720)
-          .sort((a, b) => b.height - a.height)[0];
-      }
+      const selected = await selectPlayback(result.video, fetchImpl, timeoutMs);
       if (!selected) return [];
-
+      const ttl = cacheLifetimeForUrl(selected.url, now(), 1800);
+      if (ttl < 60) return [];
       return [{
         name: "TrailerFlow · IMDb",
         title: `IMDb · ${selected.height >= 2160 ? "4K" : selected.height >= 1440 ? "1440p" : selected.height >= 1080 ? "1080p" : selected.height >= 720 ? "720p" : "SD"}`,
         url: selected.url,
         source: "IMDb",
-        cacheTtlSeconds: 1800
+        cacheTtlSeconds: ttl
       }];
     }
   };
