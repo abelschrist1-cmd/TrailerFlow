@@ -56,12 +56,12 @@ function findPrimaryVideos(value) {
 }
 
 export function parseImdbGraphql(payload) {
-  if (payload?.errors?.length) return { status: "pending" };
+  if (payload?.errors?.length) return { status: "pending", refused: true };
   const edges = payload?.data?.title?.primaryVideos?.edges;
   if (!Array.isArray(edges)) return { status: "pending" };
   if (edges.length === 0) return { status: "missing" };
   const video = parseVideoNode(edges[0]?.node);
-  return video ? { status: "found", video } : { status: "pending" };
+  return video && video.encodings.length ? { status: "found", video } : { status: "pending" };
 }
 
 export function parseImdbTitlePage(html, imdbId) {
@@ -191,30 +191,44 @@ async function requestHtml(fetchImpl, url, timeoutMs) {
   return html;
 }
 
-async function selectPlayback(video, fetchImpl, timeoutMs) {
+async function selectPlayback(video, fetchImpl) {
   const mp4 = selectMp4(video.encodings, 720);
-  if (mp4) return mp4;
+  // Arc skips manifest inspection when it already has a progressive 4K file.
+  if (mp4 && mp4.height >= 2160) return mp4;
 
-  const hlsCandidates = video.encodings.filter(item => item.hls).slice(0, 2);
-  let bestHls = null;
-  let manifestChecksComplete = true;
-  for (const encoding of hlsCandidates) {
-    try {
-      const response = await fetchImpl(encoding.url, { signal: AbortSignal.timeout(Math.min(timeoutMs, 2000)) });
-      if (!response.ok) { manifestChecksComplete = false; continue; }
-      const manifest = await response.text();
-      if (manifest.length > 256_000) { manifestChecksComplete = false; continue; }
-      const height = highestHlsHeight(manifest);
-      if (height === 0) { manifestChecksComplete = false; continue; }
-      if (height >= 720 && (!bestHls || height > bestHls.height)) bestHls = { ...encoding, height };
-    } catch {
-      manifestChecksComplete = false;
+  let best = mp4;
+  let bestHeight = mp4?.height || 0;
+  let complete = true;
+  const hls = video.encodings.filter(item => item.hls).filter((item,index,array) =>
+    array.findIndex(other => other.url === item.url) === index
+  ).slice(0, 2);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2000);
+  try {
+    for (const encoding of hls) {
+      try {
+        const response = await fetchImpl(encoding.url, { signal: controller.signal });
+        if (!response.ok) { complete = false; continue; }
+        const manifest = await response.text();
+        if (manifest.length > 256_000) { complete = false; continue; }
+        const height = highestHlsHeight(manifest);
+        if (height === 0) { complete = false; continue; }
+        // Keep the master URL so any separate audio rendition remains available.
+        if (height >= 720 && height > bestHeight) {
+          best = { ...encoding, height };
+          bestHeight = height;
+        }
+      } catch {
+        complete = false;
+      }
     }
+  } finally {
+    clearTimeout(timer);
   }
-  if (bestHls) return bestHls;
+  if (best) return best;
 
-  // SD is safe only when all available HD manifests were successfully inspected.
-  if (manifestChecksComplete) {
+  // SD is eligible only after all HD candidates were conclusively inspected.
+  if (complete) {
     return video.encodings.filter(item => item.mp4 && item.height > 0 && item.height < 720)
       .sort((a, b) => b.height - a.height)[0] || null;
   }
@@ -251,37 +265,47 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
     name: "IMDb",
     timeoutMs: 22_000,
     async resolve({ imdbId }) {
-      if (!/^tt\d{7,10}$/.test(imdbId) || !backoff.allowed()) return [];
-      let result;
-      try {
-        result = await lookupApi(imdbId);
-        if (result.status === "pending") result = await lookupTitlePage(imdbId);
-        if (result.status === "missing") {
-          backoff.succeeded();
-          return [];
+      if (!/^tt\\d+$/.test(imdbId)) return [];
+      let result = { status: "pending" };
+
+      // A refused/failed data-service request pauses only the API. The public page
+      // fallback remains available, just as in Arc's resolver.
+      if (backoff.allowed()) {
+        try {
+          result = await lookupApi(imdbId);
+          if (result.refused) backoff.refused();
+          else if (result.status === "missing" || result.status === "found") backoff.succeeded();
+        } catch (error) {
+          if (error.refused) backoff.refused();
+          else backoff.failed();
         }
-        if (result.status !== "found") {
-          backoff.failed();
-          return [];
-        }
-        backoff.succeeded();
-      } catch (error) {
-        if (error.refused) backoff.refused();
-        else backoff.failed();
-        throw error;
       }
 
-      const selected = await selectPlayback(result.video, fetchImpl, timeoutMs);
+      if (result.status === "pending") {
+        try {
+          result = await lookupTitlePage(imdbId);
+        } catch (error) {
+          if (error.refused) backoff.refused();
+          else backoff.failed();
+          return [];
+        }
+      }
+      if (result.status === "missing" || result.status !== "found") return [];
+
+      const selected = await selectPlayback(result.video, fetchImpl);
       if (!selected) return [];
       const ttl = cacheLifetimeForUrl(selected.url, now(), 1800);
       if (ttl < 60) return [];
+      const isLowResolution = selected.height < 720;
       return [{
         name: "TrailerFlow · IMDb",
         title: `IMDb · ${selected.height >= 2160 ? "4K" : selected.height >= 1440 ? "1440p" : selected.height >= 1080 ? "1080p" : selected.height >= 720 ? "720p" : "SD"}`,
         url: selected.url,
         source: "IMDb",
-        cacheTtlSeconds: ttl
+        cacheTtlSeconds: Math.min(ttl, isLowResolution ? 300 : 1800),
+        fallback: isLowResolution
       }];
+    }
     }
   };
 }
