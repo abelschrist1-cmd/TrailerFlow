@@ -163,3 +163,9 @@ test("IMDb video-page fallback is used when the title page exposes only a video 
   assert.equal(result[0].source,"IMDb");
   assert.match(result[0].url,/720p\.mp4$/);
 });
+
+test("IMDb signed URL expiry supports path-style expiry markers", () => {
+  const now = 1_800_000_000_000;
+  const expiry = Math.floor((now + 40 * 60_000) / 1000);
+  assert.equal(cacheLifetimeForUrl("https://cdn.example/expire/"+expiry+"/trailer.mp4",now,1800),1500);
+});
