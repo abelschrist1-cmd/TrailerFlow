@@ -120,7 +120,7 @@ function expiryFromUrl(url) {
     const params = parsed.searchParams;
     let value = params.get("Expires") || params.get("expires") || params.get("expire") || /\/expire\/(\d+)(?:\/|$)/i.exec(parsed.pathname)?.[1];
     if (!value && params.has("Policy")) {
-      const encoded = params.get("Policy").replace(/-/g, "+").replace(/_/g, "/").replace(/~/g, "=");
+      const encoded = params.get("Policy").replace(/-/g, "+").replace(/_/g, "=").replace(/~/g, "/");
       const decoded = Buffer.from(encoded, "base64").toString("utf8");
       const policy = JSON.parse(decoded);
       value = policy?.Statement?.map(s => s?.Condition?.DateLessThan?.["AWS:EpochTime"])
