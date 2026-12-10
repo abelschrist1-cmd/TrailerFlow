@@ -1,0 +1,82 @@
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { config } from "./config.js";
+import { parseVideoId } from "./matching/ids.js";
+import { MemoryCache } from "./cache/memory-cache.js";
+import { createImdbProvider } from "./providers/imdb.js";
+import { createTmdbProvider } from "./providers/tmdb.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const manifest = JSON.parse(await readFile(join(here, "../manifest.json"), "utf8"));
+const cache = new MemoryCache(config.cacheTtlSeconds);
+const providers = [
+  createImdbProvider(),
+  createTmdbProvider({ apiKey: config.tmdbApiKey, timeoutMs: config.requestTimeoutMs })
+];
+
+function sendJson(res, data, maxAge = 300) {
+  res.writeHead(200, {
+    "content-type": "application/json; charset=utf-8",
+    "access-control-allow-origin": "*",
+    "cache-control": `public, max-age=${maxAge}`
+  });
+  res.end(JSON.stringify(data));
+}
+
+const server = createServer(async (req, res) => {
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, {
+      "access-control-allow-origin": "*",
+      "access-control-allow-methods": "GET, OPTIONS",
+      "access-control-allow-headers": "content-type"
+    });
+    return res.end();
+  }
+  const url = new URL(req.url || "/", "http://localhost");
+  if (url.pathname === "/manifest.json") return sendJson(res, manifest, 3600);
+  const match = url.pathname.match(/^\/stream\/(movie|series)\/([^/]+)\.json$/);
+  if (!match) {
+    res.writeHead(404, { "access-control-allow-origin": "*" });
+    return res.end("Not found");
+  }
+
+  const [, type, encodedId] = match;
+  let parsed;
+  try { parsed = parseVideoId(encodedId); } catch { parsed = null; }
+  if (!parsed) return sendJson(res, { streams: [] }, 60);
+
+  const cacheKey = `${type}:${parsed.imdbId}:${parsed.season ?? ""}:${parsed.episode ?? ""}`;
+  const cached = cache.get(cacheKey);
+  if (cached) return sendJson(res, { streams: cached }, config.cacheTtlSeconds);
+
+  const streams = [];
+  for (const provider of providers) {
+    try {
+      const result = await Promise.race([
+        provider.resolve(parsed),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("provider timeout")), config.requestTimeoutMs))
+      ]);
+      for (const item of result) {
+        if (item.ytId && !streams.some(s => s.ytId === item.ytId)) {
+          streams.push({
+            name: item.name,
+            title: item.title,
+            ytId: item.ytId
+          });
+        } else if (item.url && !streams.some(s => s.url === item.url)) {
+          streams.push({ name: item.name, title: item.title, url: item.url });
+        }
+      }
+    } catch (error) {
+      console.warn(`[${provider.name}] ${error.message}`);
+    }
+  }
+  cache.set(cacheKey, streams);
+  return sendJson(res, { streams }, streams.length ? config.cacheTtlSeconds : 300);
+});
+
+server.listen(config.port, () => {
+  console.log(`TrailerFlow listening on http://localhost:${config.port}`);
+});
