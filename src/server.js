@@ -25,6 +25,20 @@ function sendJson(res, data, maxAge = 300) {
   res.end(JSON.stringify(data));
 }
 
+async function resolveWithTimeout(provider, parsed) {
+  let timer;
+  try {
+    return await Promise.race([
+      provider.resolve(parsed),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("provider timeout")), config.requestTimeoutMs);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const server = createServer(async (req, res) => {
   if (req.method === "OPTIONS") {
     res.writeHead(204, {
@@ -54,17 +68,10 @@ const server = createServer(async (req, res) => {
   const streams = [];
   for (const provider of providers) {
     try {
-      const result = await Promise.race([
-        provider.resolve(parsed),
-        new Promise((_, reject) => setTimeout(() => reject(new Error("provider timeout")), config.requestTimeoutMs))
-      ]);
+      const result = await resolveWithTimeout(provider, parsed);
       for (const item of result) {
         if (item.ytId && !streams.some(s => s.ytId === item.ytId)) {
-          streams.push({
-            name: item.name,
-            title: item.title,
-            ytId: item.ytId
-          });
+          streams.push({ name: item.name, title: item.title, ytId: item.ytId });
         } else if (item.url && !streams.some(s => s.url === item.url)) {
           streams.push({ name: item.name, title: item.title, url: item.url });
         }
