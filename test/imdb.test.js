@@ -100,7 +100,7 @@ test("higher-resolution HLS master beats a lower-resolution MP4", async () => {
   const video = {id:"vi123456789",encodings:[enc("DEF_1080p"),{url:"https://cdn.example/master.m3u8",hls:true,mp4:false,height:0}]};
   const selected = await selectPlayback(video, async () => ({
     ok:true,
-    text:async()=>"#EXTM3U\\n#EXT-X-STREAM-INF:BANDWIDTH=10000000,RESOLUTION=3840x2160\\n2160.m3u8"
+    text:async()=>"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=10000000,RESOLUTION=3840x2160\n2160.m3u8"
   }));
   assert.equal(selected.url,"https://cdn.example/master.m3u8");
   assert.equal(selected.height,2160);
@@ -110,7 +110,7 @@ test("equal-resolution HLS keeps the faster progressive MP4", async () => {
   const video = {id:"vi123456789",encodings:[enc("DEF_1080p"),{url:"https://cdn.example/master.m3u8",hls:true,mp4:false,height:0}]};
   const selected = await selectPlayback(video, async () => ({
     ok:true,
-    text:async()=>"#EXTM3U\\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\\n1080.m3u8"
+    text:async()=>"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\n1080.m3u8"
   }));
   assert.match(selected.url,/1080p\.mp4$/);
 });
@@ -142,4 +142,24 @@ test("IMDb title page fallback is attempted after the data service refuses acces
   assert.equal(result[0].source,"IMDb");
   assert.match(result[0].url,/1080p\.mp4$/);
   assert.equal(calls.length,2);
+});
+
+test("IMDb video-page fallback is used when the title page exposes only a video id", async () => {
+  const titleHtml = '<script id="__NEXT_DATA__">' + JSON.stringify({
+    props:{pageProps:{aboveTheFoldData:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[]}}]}}}}
+  }) + '</script>';
+  const videoHtml = '<script id="__NEXT_DATA__">' + JSON.stringify({
+    props:{pageProps:{videoPlaybackData:{video:{id:"vi123456789",playbackURLs:[enc("DEF_720p")]}}}}
+  }) + '</script>';
+  const fetchImpl = async (url) => {
+    const value = String(url);
+    if (value.includes("graphql.imdb.com")) return {ok:true,status:200,json:async()=>({data:{title:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[]}}]}}}})};
+    if (value.includes("/title/tt1234567/")) return {ok:true,status:200,text:async()=>titleHtml};
+    if (value.includes("/video/vi123456789/")) return {ok:true,status:200,text:async()=>videoHtml};
+    throw new Error("unexpected request: " + value);
+  };
+  const provider = createImdbProvider({fetchImpl});
+  const result = await provider.resolve({imdbId:"tt1234567"});
+  assert.equal(result[0].source,"IMDb");
+  assert.match(result[0].url,/720p\.mp4$/);
 });
