@@ -1,3 +1,5 @@
+import "dotenv/config";
+
 export const config = {
   port: Number(process.env.PORT || 7000),
   tmdbApiKey: process.env.TMDB_API_KEY || "",
