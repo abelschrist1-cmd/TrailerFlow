@@ -10,5 +10,8 @@
     "dev": "node --watch src/server.js",
     "test": "node --test"
   },
+  "dependencies": {
+    "dotenv": "^16.4.7"
+  },
   "license": "MIT"
 }
