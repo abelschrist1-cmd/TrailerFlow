@@ -6,7 +6,7 @@ function rankVideos(videos) {
     Number(b.size || 0) - Number(a.size || 0) ||
     String(b.published_at || "").localeCompare(String(a.published_at || ""))
   );
-  return eligible;
+  return eligible.slice(0, 3);
 }
 
 async function tmdbFetch(path, apiKey, timeoutMs) {
@@ -40,8 +40,15 @@ export function createTmdbProvider({ apiKey, timeoutMs }) {
         const path = season === null
           ? `/tv/${show.id}/videos`
           : `/tv/${show.id}/season/${season}/videos`;
-        const data = await tmdbFetch(path, apiKey, timeoutMs);
-        return rankVideos(data.results || []).map(v => ({
+        let data = await tmdbFetch(path, apiKey, timeoutMs);
+        let videos = rankVideos(data.results || []);
+        // Many shows (including anime) have no season-level video records.
+        // Fall back to the series-level trailer list before declaring a miss.
+        if (season !== null && videos.length === 0) {
+          data = await tmdbFetch(`/tv/${show.id}/videos`, apiKey, timeoutMs);
+          videos = rankVideos(data.results || []);
+        }
+        return videos.map(v => ({
           name: "TrailerFlow · TMDB",
           title: `${v.type === "Trailer" ? "Trailer" : "Teaser"} · ${v.name || "YouTube"}`,
           ytId: v.key,
