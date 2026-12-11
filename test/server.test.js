@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createTrailerFlowServer } from "../src/server.js";
+import { MemoryCache } from "../src/cache/memory-cache.js";
+import { SingleFlight } from "../src/cache/single-flight.js";
+import { config } from "../src/config.js";
+
+async function withServer(options, run) {
+  const server = createTrailerFlowServer({
+    appConfig: { ...config, resolutionTimeoutMs: 800, cacheTtlSeconds: 600 },
+    cacheStore: new MemoryCache(600, 20),
+    singleFlightStore: new SingleFlight(),
+    ...options
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  try {
+    await run("http://127.0.0.1:" + server.address().port);
+  } finally {
+    await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  }
+}
+
+test("manifest advertises Nuvio stream resource and supported ID prefixes", async () => {
+  await withServer({}, async base => {
+    const response = await fetch(base + "/manifest.json");
+    assert.equal(response.status, 200);
+    const manifest = await response.json();
+    assert.equal(manifest.id, "com.trailerflow.nuvio");
+    assert.deepEqual(manifest.types, ["movie", "series"]);
+    assert.ok(manifest.resources.some(resource =>
+      resource.name === "stream" &&
+      resource.types.includes("movie") &&
+      resource.types.includes("series") &&
+      resource.idPrefixes.includes("tt") &&
+      resource.idPrefixes.includes("tmdb:") &&
+      resource.idPrefixes.includes("tvdb:")
+    ));
+  });
+});
+
+test("Nuvio movie stream route returns the exact streams envelope", async () => {
+  const imdbProvider = {
+    timeoutMs: 100,
+    resolve: async () => [{
+      name: "TrailerFlow · IMDb",
+      title: "IMDb · 1080p",
+      url: "https://cdn.example/trailer.mp4",
+      height: 1080,
+      qualityVerified: true,
+      cacheTtlSeconds: 600
+    }]
+  };
+  await withServer({ imdbProvider }, async base => {
+    const response = await fetch(base + "/stream/movie/tt1234567.json");
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type"), /application\/json/);
+    const payload = await response.json();
+    assert.deepEqual(payload, {
+      streams: [{
+        name: "TrailerFlow · IMDb",
+        title: "IMDb · 1080p",
+        url: "https://cdn.example/trailer.mp4"
+      }]
+    });
+  });
+});
+
+test("malformed IDs return a clean empty Nuvio stream response", async () => {
+  await withServer({}, async base => {
+    const response = await fetch(base + "/stream/movie/not-a-valid-id.json");
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { streams: [] });
+  });
+});
+
+test("status endpoint reports provider-specific resolution policy", async () => {
+  await withServer({}, async base => {
+    const response = await fetch(base + "/api/status");
+    const status = await response.json();
+    assert.equal(status.integration, "aiometadata-stream-v1");
+    assert.equal(status.resolutionPolicy.imdbMinimumVerifiedHeight, 1080);
+    assert.equal(status.resolutionPolicy.tmdbAllowsUnknownResolution, true);
+    assert.equal(status.resolutionPolicy.tmdbRejectsExplicitSdAnd480pOrLower, true);
+  });
+});
