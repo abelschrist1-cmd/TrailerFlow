@@ -102,7 +102,7 @@ export function createTrailerFlowServer({
         },
         resolutionPolicy: {
           primary: "IMDb",
-          fallback: "KinoCheck → TMDB",
+          fallback: "KinoCheck → TMDB",\n          providerOrder: ["IMDb", "KinoCheck", "TMDB"],\n          selectionStrategy: "sequential-first-valid-provider",\n          maxStreamsPerRequest: 1,\n          mixesProviders: false,
           imdbMinimumVerifiedHeight: 1080,
           imdbRejectsUnknownAndSd: true,
           tmdbRequiresVerifiedResolution: false,
