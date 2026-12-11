@@ -279,8 +279,12 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
         if (result.refused) backoff.refused();
         else if (result.status === "missing" || result.status === "found") backoff.succeeded();
       } catch (error) {
-        if (error.refused) backoff.refused();
-        else backoff.failed();
+        if (error.refused) {
+          backoff.refused();
+          result = { status: "pending", refused: true };
+        } else {
+          backoff.failed();
+        }
       }
 
       // A refusal is a signal to stop probing IMDb, not to immediately retry
