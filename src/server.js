@@ -102,7 +102,15 @@ export function createTrailerFlowServer({
         },
         resolutionPolicy: {
           primary: "IMDb",
-          fallback: "KinoCheck → TMDB",\n          providerOrder: ["IMDb", "KinoCheck", "TMDB"],\n          selectionStrategy: "sequential-first-valid-provider",\n          maxStreamsPerRequest: 1,\n          mixesProviders: false,
+          fallback: "KinoCheck → TMDB",
+          providerOrder: ["IMDb", "KinoCheck", "TMDB"],
+          selectionStrategy: "sequential-first-valid-provider",
+          maxStreamsPerRequest: 1,
+          mixesProviders: false,
+          providerOrder: ["IMDb", "KinoCheck", "TMDB"],
+          selectionStrategy: "sequential-first-valid-provider",
+          maxStreamsPerRequest: 1,
+          mixesProviders: false,
           imdbMinimumVerifiedHeight: 1080,
           imdbRejectsUnknownAndSd: true,
           tmdbRequiresVerifiedResolution: false,
@@ -111,6 +119,9 @@ export function createTrailerFlowServer({
           youtubePlaybackInspection: "reject-confirmed-480p-or-lower-allow-unknown",
           tmdbSmartRanking: true,
           youtubeSmartSearch: false
+        },
+        providerHealth: {
+          kinoCheck: typeof kinoCheckProvider?.getStats === "function" ? kinoCheckProvider.getStats() : null
         },
         performance: {
           cache: cacheStore.getStats(),
