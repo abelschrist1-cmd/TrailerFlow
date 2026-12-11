@@ -8,12 +8,12 @@ test("player inspection reports the best available video resolution", () => {
 });
 
 test("unknown and audio-only formats remain unknown, not falsely verified", () => {
-  assert.equal(inspectPlayerResponse({streamingData:{formats:[{mimeType:"video/mp4",height:0}]}}).available,false);
+  assert.equal(inspectPlayerResponse({playabilityStatus:{status:"OK"},streamingData:{formats:[{mimeType:"video/mp4",height:0}]}}).available,null);
   assert.equal(inspectPlayerResponse({playabilityStatus:{status:"OK"},streamingData:{formats:[{mimeType:"audio/mp4",height:2160}]}}).available,false);
   assert.equal(inspectPlayerResponse({playabilityStatus:{status:"LOGIN_REQUIRED"},streamingData:{formats:[{mimeType:"video/mp4",height:2160}]}}).available,false);
 });
 
-test("verifier validates ID and posts player request", async () => {
+test("non-OK playability status is distinguished from unknown resolution", () => {\n  assert.deepEqual(inspectPlayerResponse({playabilityStatus:{status:"LOGIN_REQUIRED"}}),{available:false,height:0,reason:"LOGIN_REQUIRED"});\n});\n\ntest("verifier validates ID and posts player request", async () => {
   let request;
   const verify = createYoutubeVerifier({fetchImpl:async (url,options)=>{request={url:String(url),options};return {ok:true,json:async()=>({playabilityStatus:{status:"OK"},streamingData:{formats:[{mimeType:"video/mp4",height:480,url:"https://cdn.example/480.mp4"}]}})};}});
   assert.equal(await verify("bad-id"),null);
