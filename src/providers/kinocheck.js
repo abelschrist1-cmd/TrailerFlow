@@ -36,10 +36,10 @@ function videoScore(video, inspection, isDefault) {
     (/\b(?:theatrical|final)\s+trailer\b/.test(title) ? 2_000 : 0) +
     Math.min(1_000, Math.log10(Math.max(1, views)) * 100);
 }
-function collectCandidates(payload) {
+function collectCandidates(payload, type, requestedImdbId, requestedTmdbId) {
   const entries = [];
   const add = (video, isDefault = false) => {
-    if (!safeVideo(video)) return;
+    if (!safeVideo(video, type, requestedImdbId, requestedTmdbId)) return;
     const id = video.youtube_video_id;
     const existing = entries.find(item => item.video.youtube_video_id === id);
     if (existing) { existing.isDefault ||= isDefault; return; }
@@ -161,7 +161,7 @@ export function createKinoCheckProvider({
       if (requestedImdbId && echoedImdb && echoedImdb !== requestedImdbId) return [];
       if (requestedTmdbId && echoedTmdb && echoedTmdb !== requestedTmdbId) return [];
 
-      const candidates = collectCandidates(payload);
+      const candidates = collectCandidates(payload, type, requestedImdbId, requestedTmdbId);
       if (!candidates.length) return [];
       candidates.sort((a, b) =>
         Number(b.isDefault) - Number(a.isDefault) ||
