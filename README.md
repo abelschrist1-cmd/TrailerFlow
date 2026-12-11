@@ -39,11 +39,11 @@ Unknown-quality trailers are allowed when they are otherwise relevant. Explicit 
 - Inspects progressive MP4 encodings and HLS master playlists.
 - Accepts verified 1080p+ only.
 - Rejects 720p, SD/480p and unknown resolutions.
-- Falls back to TMDB if IMDb cannot provide an eligible playable rendition.
+- Falls back to KinoCheck, then TMDB, if IMDb cannot provide an eligible playable rendition.
 
 ## Reliability and performance
 
-- **Single-flight resolution:** concurrent requests for the same title share one upstream IMDb/TMDB lookup.
+- **Single-flight resolution:** concurrent requests for the same title share one upstream IMDb/KinoCheck/TMDB lookup.
 - **Bounded LRU cache:** frequently requested titles stay warm while old entries are evicted at capacity.
 - **Expiry-aware IMDb caching:** signed playback URLs are not cached beyond their safe expiry window.
 - **Short negative cache:** missing results are cached briefly to avoid hammering providers.
@@ -53,7 +53,7 @@ Unknown-quality trailers are allowed when they are otherwise relevant. Explicit 
 
 - Standard `stream` resource for movies and series.
 - Accepts IMDb IDs (`tt…`), TMDB IDs (`tmdb:…`), and TVDB IDs (`tvdb:…`). KinoCheck is queried between IMDb and TMDB fallback.
-- Returns `{ "streams": [...] }`, using direct `url` entries for verified-HD IMDb and `ytId` entries for flexible TMDB fallback.
+- Returns `{ "streams": [...] }`, using direct `url` entries for verified-HD IMDb and `ytId` entries for KinoCheck/TMDB YouTube playback.
 - No AIOMetadata fork, metadata-provider selection, catalog, or artwork configuration needs to change.
 
 ## Endpoints
