@@ -1,9 +1,9 @@
-const IMDB_ID = /^tt\\d{7,10}$/;
-const NUMERIC_ID = /^\\d+$/;
+const IMDB_ID = /^tt\d{7,10}$/;
+const NUMERIC_ID = /^\d+$/;
 
 export function parseVideoId(raw) {
   const decoded = decodeURIComponent(raw);
-  const match = decoded.match(/^(tt\\d{7,10}|tmdb:\\d+|tvdb:\\d+)(?::(\\d+):(\\d+))?$/);
+  const match = decoded.match(/^(tt\d{7,10}|tmdb:\d+|tvdb:\d+)(?::(\d+):(\d+))?$/);
   if (!match) return null;
 
   const identifier = match[1];
