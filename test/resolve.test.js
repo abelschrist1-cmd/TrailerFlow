@@ -13,10 +13,12 @@ const imdbStream = {
 
 test("a verified 1080p IMDb trailer wins and TMDB is never queried", async () => {
   let tmdbCalls = 0;
+  let kinoCalls = 0;
   const result = await resolveTrailer({
     parsed: { imdbId: "tt1234567", tmdbId: null, tvdbId: null, season: null, episode: null },
     type: "movie",
     imdbProvider: { timeoutMs: 100, resolve: async () => [imdbStream] },
+    kinoCheckProvider: { resolve: async () => { kinoCalls++; return []; } },
     tmdbProvider: { resolve: async () => { tmdbCalls++; return []; } }
   });
   assert.equal(result.source, "IMDb");
@@ -24,6 +26,7 @@ test("a verified 1080p IMDb trailer wins and TMDB is never queried", async () =>
   assert.equal(result.streams.length, 1);
   assert.equal(result.streams[0].url, imdbStream.url);
   assert.equal(tmdbCalls, 0);
+  assert.equal(kinoCalls, 0);
 });
 
 test("TMDB takes over with unverified-resolution candidates after IMDb fails strict HD", async () => {
@@ -70,4 +73,51 @@ test("TMDB is used directly when the caller supplies no IMDb ID", async () => {
   assert.equal(tmdbCalls, 1);
   assert.equal(result.source, "TMDB");
   assert.equal(result.streams[0].ytId, "directtmdb01");
+});
+
+test("KinoCheck is tried after IMDb and before TMDB, and wins when it finds a trailer", async () => {
+  let kinoCalls = 0;
+  let tmdbCalls = 0;
+  const result = await resolveTrailer({
+    parsed: { imdbId: "tt1234567", tmdbId: "603", tvdbId: null, season: null, episode: null },
+    type: "movie",
+    imdbProvider: { timeoutMs: 100, resolve: async () => [] },
+    kinoCheckProvider: {
+      timeoutMs: 100,
+      resolve: async () => {
+        kinoCalls++;
+        return [{
+          source: "KinoCheck",
+          name: "TrailerFlow · KinoCheck",
+          title: "KinoCheck · Official Trailer · 1080p observed",
+          ytId: "abcdefghijk"
+        }, {
+          source: "KinoCheck",
+          name: "TrailerFlow · KinoCheck",
+          title: "KinoCheck · Alternate",
+          ytId: "lmnopqrstuv"
+        }];
+      }
+    },
+    tmdbProvider: { resolve: async () => { tmdbCalls++; return []; } }
+  });
+  assert.equal(result.source, "KinoCheck");
+  assert.equal(result.streams.length, 1);
+  assert.equal(kinoCalls, 1);
+  assert.equal(tmdbCalls, 0);
+  assert.equal(result.streams[0].ytId, "abcdefghijk");
+});
+
+test("TMDB remains the final fallback when KinoCheck has no matching trailer", async () => {
+  const result = await resolveTrailer({
+    parsed: { imdbId: null, tmdbId: "603", tvdbId: null, season: null, episode: null },
+    type: "movie",
+    imdbProvider: { resolve: async () => [] },
+    kinoCheckProvider: { resolve: async () => [] },
+    tmdbProvider: {
+      resolve: async () => [{ source: "TMDB", ytId: "tmdbfallback1", title: "Trailer" }]
+    }
+  });
+  assert.equal(result.source, "TMDB");
+  assert.equal(result.streams[0].ytId, "tmdbfallback1");
 });

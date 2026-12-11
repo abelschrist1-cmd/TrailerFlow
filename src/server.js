@@ -9,6 +9,7 @@ import { MemoryCache } from "./cache/memory-cache.js";
 import { SingleFlight } from "./cache/single-flight.js";
 import { createImdbProvider } from "./providers/imdb.js";
 import { createTmdbProvider } from "./providers/tmdb.js";
+import { createKinoCheckProvider } from "./providers/kinocheck.js";
 import { createYoutubeVerifier } from "./providers/youtube.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -17,6 +18,12 @@ const defaultCache = new MemoryCache(config.cacheTtlSeconds, config.cacheMaxEntr
 const defaultSingleFlight = new SingleFlight();
 const defaultImdbProvider = createImdbProvider({ timeoutMs: Math.min(config.requestTimeoutMs, 1800) });
 const defaultYoutubeInspector = createYoutubeVerifier({ timeoutMs: 900 });
+const defaultKinoCheckProvider = createKinoCheckProvider({
+  apiKey: config.kinoCheckApiKey,
+  tmdbApiKey: config.tmdbApiKey,
+  timeoutMs: Math.min(config.requestTimeoutMs, 1800),
+  inspectYoutube: defaultYoutubeInspector
+});
 const defaultTmdbProvider = createTmdbProvider({
   apiKey: config.tmdbApiKey,
   timeoutMs: config.requestTimeoutMs,
@@ -41,6 +48,7 @@ export function createTrailerFlowServer({
   cacheStore = defaultCache,
   singleFlightStore = defaultSingleFlight,
   imdbProvider = defaultImdbProvider,
+  kinoCheckProvider = defaultKinoCheckProvider,
   tmdbProvider = defaultTmdbProvider
 } = {}) {
   return createServer(async (req, res) => {
@@ -88,11 +96,17 @@ export function createTrailerFlowServer({
         providers: {
           imdb: true,
           tmdb: Boolean(appConfig.tmdbApiKey),
+          kinoCheck: true,
+          kinoCheckApiKeyConfigured: Boolean(appConfig.kinoCheckApiKey),
           youtubeResolutionInspection: true
         },
         resolutionPolicy: {
           primary: "IMDb",
-          fallback: "TMDB",
+          fallback: "KinoCheck → TMDB",
+          providerOrder: ["IMDb", "KinoCheck", "TMDB"],
+          selectionStrategy: "sequential-first-valid-provider",
+          maxStreamsPerRequest: 1,
+          mixesProviders: false,
           imdbMinimumVerifiedHeight: 1080,
           imdbRejectsUnknownAndSd: true,
           tmdbRequiresVerifiedResolution: false,
@@ -102,12 +116,15 @@ export function createTrailerFlowServer({
           tmdbSmartRanking: true,
           youtubeSmartSearch: false
         },
+        providerHealth: {
+          kinoCheck: typeof kinoCheckProvider?.getStats === "function" ? kinoCheckProvider.getStats() : null
+        },
         performance: {
           cache: cacheStore.getStats(),
           inFlightResolutions: singleFlightStore.size
         },
         integration: "aiometadata-stream-v1",
-        qualityPolicy: "provider-specific-imdb-strict-tmdb-flexible"
+        qualityPolicy: "imdb-verified-1080p-kinoCheck-hd-tmdb-flexible"
       }, 30);
 
       const parts = url.pathname.split("/");
@@ -140,6 +157,7 @@ export function createTrailerFlowServer({
           parsed,
           type,
           imdbProvider,
+          kinoCheckProvider,
           tmdbProvider,
           deadlineMs: appConfig.resolutionTimeoutMs
         });

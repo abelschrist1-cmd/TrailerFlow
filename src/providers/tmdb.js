@@ -84,7 +84,7 @@ async function toStreams(videos, inspectYoutube, signal) {
   return ranked.filter(video => {
     const result = observed.get(video.key);
     // Reject confirmed SD/480p-or-lower, but fail open when resolution is unknown.
-    return !result || result.available !== true || Number(result.height) > 480;
+    return result?.available !== false && !(result?.available === true && Number(result.height) <= 480);
   }).map(video => {
     const hint = resolutionHint(video);
     return {

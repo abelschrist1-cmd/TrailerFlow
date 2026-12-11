@@ -1,8 +1,8 @@
 {
   "name": "trailerflow",
-  "version": "0.9.0",
+  "version": "0.11.0",
   "private": false,
-  "description": "Intelligent IMDb-first trailer playback with verified 1080p+ trailer playback",
+  "description": "IMDb-first HD trailer playback with KinoCheck and TMDB fallbacks",
   "type": "module",
   "engines": {
     "node": ">=20.3"

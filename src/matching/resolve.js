@@ -6,13 +6,14 @@ function safeMessage(error) {
 }
 
 /**
- * IMDb is the only primary source. TMDB is a whole-provider fallback:
- * once we enter TMDB, no IMDb candidates are mixed into that result.
+ * Providers are queried sequentially. The first provider with one valid candidate wins;
+ * results from different providers are never mixed.
  */
 export async function resolveTrailer({
   parsed,
   type,
   imdbProvider,
+  kinoCheckProvider,
   tmdbProvider,
   deadlineMs = 4800,
   now = Date.now
@@ -52,7 +53,7 @@ export async function resolveTrailer({
         return {
           source: "IMDb",
           cacheTtlSeconds: Math.min(...imdbPool.map(item => Number(item.cacheTtlSeconds) || 300)),
-          streams: imdbPool.map(item => ({
+          streams: imdbPool.slice(0, 1).map(item => ({
             name: item.name,
             title: item.title,
             ...(item.url ? { url: item.url } : {}),
@@ -61,13 +62,50 @@ export async function resolveTrailer({
         };
       }
     } catch (error) {
-      // A missing, inaccessible, or too-slow IMDb result triggers TMDB fallback.
+      // A missing, inaccessible, or too-slow IMDb result triggers KinoCheck, then TMDB if needed.
       console.warn("[IMDb] " + safeMessage(error));
     }
   }
 
-  const elapsed = Math.max(0, now() - startedAt);
-  const remainingMs = Math.max(0, Number(deadlineMs) - elapsed);
+  let elapsed = Math.max(0, now() - startedAt);
+  let remainingMs = Math.max(0, Number(deadlineMs) - elapsed);
+
+  // KinoCheck is the dedicated additional provider between IMDb and TMDB.
+  // It receives the original AIOMetadata IDs and translates TVDB through TMDB
+  // only when needed; no title-only fuzzy search is used.
+  if (remainingMs > 0 && kinoCheckProvider) {
+    try {
+      const kinoResults = await resolveWithDeadline(
+        kinoCheckProvider,
+        { ...parsed, type },
+        { defaultTimeoutMs: remainingMs, deadlineMs: remainingMs }
+      );
+      const seenKino = new Set();
+      const kinoStreams = (Array.isArray(kinoResults) ? kinoResults : [])
+        .filter(item => item && item.source === "KinoCheck" && item.ytId)
+        .filter(item => {
+          const key = String(item.ytId);
+          if (seenKino.has(key)) return false;
+          seenKino.add(key);
+          return true;
+        })
+        .slice(0, 1)
+        .map(item => ({
+          name: item.name || "TrailerFlow · KinoCheck",
+          title: item.title || "KinoCheck · trailer",
+          ytId: item.ytId,
+
+        }));
+      if (kinoStreams.length) {
+        return { source: "KinoCheck", cacheTtlSeconds: 3600, streams: kinoStreams };
+      }
+    } catch (error) {
+      console.warn("[KinoCheck fallback] " + safeMessage(error));
+    }
+  }
+
+  elapsed = Math.max(0, now() - startedAt);
+  remainingMs = Math.max(0, Number(deadlineMs) - elapsed);
   if (remainingMs <= 0 || !tmdbProvider) {
     return { source: null, cacheTtlSeconds: 300, streams: [] };
   }
@@ -88,7 +126,7 @@ export async function resolveTrailer({
         seen.add(key);
         return true;
       })
-      .slice(0, 4)
+      .slice(0, 1)
       .map(item => ({
         name: item.name || "TrailerFlow · TMDB",
         title: item.title || "TMDB trailer · resolution unverified",

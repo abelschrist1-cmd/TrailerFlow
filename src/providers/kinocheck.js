@@ -1,0 +1,222 @@
+const IMDB_ID = /^tt\d{7,10}$/;
+const NUMERIC_ID = /^[1-9]\d{0,11}$/;
+const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+const LOW_QUALITY = /\b(?:SD|480p|480i|360p|360i|240p|144p)\b/i;
+const UNRELATED = /\b(?:amv|fan[\s-]?(?:made|edit)|reaction|reacts|review|recap|ending explained|explained|breakdown|analysis|mashup|compilation|gameplay|walkthrough|parody|spoof|music video|opening theme|ending theme|full movie|behind the scenes|making of|featurette|interview|deleted scene|tv spot|commercial|promo|clip)\b/i;
+
+function categoriesOf(video) {
+  return Array.isArray(video?.categories)
+    ? video.categories.map(value => String(value).trim().toLowerCase())
+    : [];
+}
+function isTrailer(video) {
+  const categories = categoriesOf(video);
+  return categories.includes("trailer") && !categories.includes("clip") && !categories.includes("featurette");
+}
+function videoMatchesResource(video, type, requestedImdbId, requestedTmdbId) {
+  const resource = video?.resource;
+  if (!resource || typeof resource !== "object") return true;
+  const resourceType = String(resource.type || "").toLowerCase();
+  if (resourceType) {
+    const matchesType = type === "movie"
+      ? resourceType === "movie"
+      : resourceType === "show" || resourceType === "series";
+    if (!matchesType) return false;
+  }
+  if (requestedImdbId && resource.imdb_id && String(resource.imdb_id) !== requestedImdbId) return false;
+  if (requestedTmdbId && resource.tmdb_id && String(resource.tmdb_id) !== requestedTmdbId) return false;
+  return true;
+}
+function safeVideo(video, type, requestedImdbId, requestedTmdbId) {
+  return Boolean(video && YOUTUBE_ID.test(String(video.youtube_video_id || "")) &&
+    isTrailer(video) && videoMatchesResource(video, type, requestedImdbId, requestedTmdbId) &&
+    !LOW_QUALITY.test(String(video.title || "")) &&
+    !UNRELATED.test(String(video.title || "")));
+}
+function returnedId(payload, field) {
+  const value = payload?.[field] ?? payload?.resource?.[field];
+  return value === undefined || value === null || value === "" ? null : String(value);
+}
+function isCorrectResourceType(payload, type) {
+  const resourceType = String(payload?.resource?.type || "").toLowerCase();
+  if (!resourceType) return true;
+  return type === "movie" ? resourceType === "movie" : ["show", "series"].includes(resourceType);
+}
+function videoScore(video, inspection, isDefault) {
+  const height = inspection?.available === true ? Number(inspection.height) || 0 : 0;
+  const title = String(video?.title || "").toLowerCase();
+  const views = Math.max(0, Number(video?.views) || 0);
+  return height * 1_000_000 + (isDefault ? 100_000 : 0) +
+    (/\bofficial\b/.test(title) ? 5_000 : 0) +
+    (/\b(?:theatrical|final)\s+trailer\b/.test(title) ? 2_000 : 0) +
+    Math.min(1_000, Math.log10(Math.max(1, views)) * 100);
+}
+function collectCandidates(payload, type, requestedImdbId, requestedTmdbId) {
+  const entries = [];
+  const add = (video, isDefault = false) => {
+    if (!safeVideo(video, type, requestedImdbId, requestedTmdbId)) return;
+    const id = video.youtube_video_id;
+    const existing = entries.find(item => item.video.youtube_video_id === id);
+    if (existing) { existing.isDefault ||= isDefault; return; }
+    entries.push({ video, isDefault });
+  };
+  if (Array.isArray(payload?.trailer)) {
+    for (const video of payload.trailer) add(video, true);
+  } else add(payload?.trailer, true);
+  for (const video of Array.isArray(payload?.videos) ? payload.videos : []) add(video, false);
+  return entries;
+}
+async function fetchJson(url, { fetchImpl, timeoutMs, signal, apiKey }) {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
+  const headers = { accept: "application/json" };
+  if (apiKey) {
+    headers["X-Api-Key"] = apiKey;
+    headers["X-Api-Host"] = "api.kinocheck.com";
+  }
+  const response = await fetchImpl(url, { headers, signal: requestSignal });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    const error = new Error("KinoCheck responded " + response.status);
+    error.status = response.status;
+    throw error;
+  }
+  const payload = await response.json();
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("KinoCheck returned an invalid response");
+  }
+  return payload;
+}
+
+export function createKinoCheckProvider({
+  apiKey = "", tmdbApiKey = "", timeoutMs = 1800, fetchImpl = fetch,
+  inspectYoutube = async () => null, now = Date.now
+} = {}) {
+  const kinoKey = String(apiKey || "").trim();
+  const tmdbKey = String(tmdbApiKey || "").trim();
+  const budget = Math.max(250, Math.min(5000, Number(timeoutMs) || 1800));
+  const tvdbMapCache = new Map();
+  let cooldownUntil = 0;
+  let lastFailure = null;
+
+  async function mapTvdbToTmdb(tvdbId, type, signal, requestBudget) {
+    if (!tmdbKey || !NUMERIC_ID.test(String(tvdbId || ""))) return null;
+    const cacheKey = type + ":" + tvdbId;
+    const cached = tvdbMapCache.get(cacheKey);
+    if (cached && cached.expiresAt > now()) return cached.tmdbId;
+    const url = new URL("https://api.themoviedb.org/3/find/" + encodeURIComponent(tvdbId));
+    url.searchParams.set("external_source", "tvdb_id");
+    url.searchParams.set("api_key", tmdbKey);
+    const data = await fetchJson(url, {
+      fetchImpl, timeoutMs: Math.min(budget, requestBudget || budget), signal, apiKey: ""
+    });
+    if (!data) return null;
+    const results = type === "movie" ? data.movie_results : data.tv_results;
+    const result = Array.isArray(results) ? results.find(item => NUMERIC_ID.test(String(item?.id || ""))) : null;
+    if (!result?.id) return null;
+    const mappedId = String(result.id);
+    tvdbMapCache.set(cacheKey, { tmdbId: mappedId, expiresAt: now() + 6 * 60 * 60 * 1000 });
+    if (tvdbMapCache.size > 500) {
+      for (const [key, value] of tvdbMapCache) if (value.expiresAt <= now()) tvdbMapCache.delete(key);
+      while (tvdbMapCache.size > 500) tvdbMapCache.delete(tvdbMapCache.keys().next().value);
+    }
+    return mappedId;
+  }
+  function recordFailure(error) {
+    lastFailure = error?.status || "network";
+    if (error?.status === 429) cooldownUntil = now() + 60_000;
+    else if (Number(error?.status) >= 500) cooldownUntil = now() + 15_000;
+  }
+
+  return {
+    name: "KinoCheck",
+    timeoutMs: budget,
+    getStats() {
+      return { cooldownActive: cooldownUntil > now(), lastFailure, cachedTvdbMappings: tvdbMapCache.size };
+    },
+    async resolve({ imdbId, tmdbId, tvdbId, type, signal, timeoutMs: requestBudgetMs }) {
+      if (!["movie", "series"].includes(type) || cooldownUntil > now()) return [];
+      const endpoint = type === "movie" ? "movies" : "shows";
+      const params = new URLSearchParams();
+      let requestedTmdbId = null;
+      let requestedImdbId = null;
+
+      // KinoCheck requires exactly one external identifier per lookup.
+      if (IMDB_ID.test(String(imdbId || ""))) {
+        requestedImdbId = String(imdbId);
+        params.set("imdb_id", requestedImdbId);
+      } else if (NUMERIC_ID.test(String(tmdbId || ""))) {
+        requestedTmdbId = String(tmdbId);
+        params.set("tmdb_id", requestedTmdbId);
+      } else if (tvdbId && NUMERIC_ID.test(String(tvdbId))) {
+        requestedTmdbId = await mapTvdbToTmdb(tvdbId, type, signal, requestBudgetMs);
+        if (!requestedTmdbId) return [];
+        params.set("tmdb_id", requestedTmdbId);
+      } else return [];
+
+      params.set("language", "en");
+      params.set("categories", "Trailer");
+      params.set("limit", "100");
+      const url = "https://api.kinocheck.com/" + endpoint + "?" + params.toString();
+      let payload;
+      try {
+        payload = await fetchJson(url, {
+          fetchImpl, timeoutMs: Math.min(budget, requestBudgetMs || budget),
+          signal, apiKey: kinoKey
+        });
+      } catch (error) {
+        recordFailure(error);
+        throw error;
+      }
+      if (!payload || !isCorrectResourceType(payload, type)) return [];
+
+      // Exact-ID lookup is authoritative; any echoed IDs must agree.
+      const echoedImdb = returnedId(payload, "imdb_id");
+      const echoedTmdb = returnedId(payload, "tmdb_id");
+      if (requestedImdbId && echoedImdb && echoedImdb !== requestedImdbId) return [];
+      if (requestedTmdbId && echoedTmdb && echoedTmdb !== requestedTmdbId) return [];
+
+      const candidates = collectCandidates(payload, type, requestedImdbId, requestedTmdbId);
+      if (!candidates.length) return [];
+      candidates.sort((a, b) =>
+        Number(b.isDefault) - Number(a.isDefault) ||
+        Number(b.video.views || 0) - Number(a.video.views || 0)
+      );
+      const inspected = await Promise.all(candidates.slice(0, 6).map(async item => {
+        try { return [item.video.youtube_video_id, await inspectYoutube(item.video.youtube_video_id, { signal })]; }
+        catch { return [item.video.youtube_video_id, null]; }
+      }));
+      const byId = new Map(inspected);
+      const eligible = candidates.slice(0, 6).filter(item => {
+        const result = byId.get(item.video.youtube_video_id);
+        if (result?.available === false) return false;
+        if (result?.available === true && Number(result.height) > 0) return Number(result.height) >= 720;
+        // Inspection outage/unknown formats remain eligible under KinoCheck's
+        // published 1080p minimum, but are never labelled as verified.
+        return true;
+      }).sort((a, b) =>
+        videoScore(b.video, byId.get(b.video.youtube_video_id), b.isDefault) -
+        videoScore(a.video, byId.get(a.video.youtube_video_id), a.isDefault)
+      );
+      const selected = eligible[0];
+      if (!selected) return [];
+      const video = selected.video;
+      const inspection = byId.get(video.youtube_video_id);
+      const observedHeight = inspection?.available === true ? Number(inspection.height) || 0 : 0;
+      const resolution = observedHeight
+        ? observedHeight + "p observed"
+        : "1080p provider guarantee · playback unverified";
+      return [{
+        name: "TrailerFlow · KinoCheck",
+        title: "KinoCheck · " + (video.title || payload.title || "Official trailer") + " · " + resolution,
+        ytId: video.youtube_video_id,
+        source: "KinoCheck",
+        official: true,
+        height: observedHeight,
+        qualityVerified: false,
+        resolutionVerified: observedHeight >= 720,
+        cacheTtlSeconds: 3600
+      }];
+    }
+  };
+}

@@ -1,104 +1,134 @@
 # TrailerFlow
 
-**Intelligent IMDb-first trailer playback for Nuvio, with a flexible, smartly ranked TMDB fallback.**
+**A deterministic, ID-aware trailer engine for Nuvio and AIOMetadata.**
 
-TrailerFlow is a standalone stream addon that works alongside AIOMetadata. AIOMetadata remains responsible for title metadata and integration; TrailerFlow resolves trailer playback.
+AIOMetadata remains responsible for title metadata. TrailerFlow accepts the identifiers passed by Nuvio, resolves the correct title through provider-native IDs, and returns one playable trailer stream in Nuvio's normal stream response.
 
-## Provider priority
+## Provider selection
 
-1. **IMDb first.** Resolve primary IMDb videos and inspect actual playback encodings.
-2. **IMDb strict quality gate.** Accept verified 1080p, 1440p or 4K only. Reject unknown, SD, 480p and 720p.
-3. **TMDB flexible fallback.** Allow unknown/unverified resolution; reject explicit SD/480p-or-lower labels and confirmed low-resolution playback when observable. Use available resolution hints for ranking, never as proof.
-4. **No source mixing.** A response contains IMDb only or TMDB only.
+TrailerFlow queries providers sequentially and stops as soon as one provider returns a valid candidate:
 
-There is no YouTube smart-search engine. TrailerFlow does not run broad YouTube searches or depend on the unofficial `youtubei.js` client.
+1. **IMDb** — primary source. Only independently verified 1080p or higher playback is accepted.
+2. **KinoCheck** — exact IMDb/TMDB lookup; TVDB identifiers are translated to TMDB first. Official trailer metadata is converted into a YouTube ID for playback inside Nuvio.
+3. **TMDB** — final fallback. Explicit SD/480p-or-lower and confirmed unavailable videos are rejected; unknown resolution is allowed and labelled unverified.
 
-## Intelligent TMDB selection
+Only one provider contributes to a response, and only its single best candidate is returned. TrailerFlow never merges results from competing providers or exposes a list of unrelated alternatives. A fallback is called only when the earlier provider has no valid playable candidate, errors, or times out.
 
-TMDB's video list identifies candidate trailer IDs but does not establish playback quality. TrailerFlow intentionally allows unknown/unverified resolution from TMDB so useful official trailers are not discarded. A lightweight YouTube player inspection rejects confirmed 480p-or-lower playback when metadata is available, but inspection failure does not disqualify a candidate. Resolution hints help ranking only; they are never represented as verified playback quality.
+## Identifier translation
 
-Candidates are scored in this order:
-1. Explicit resolution hints in the video name (4K, 1440p, 1080p, 720p); ranking hints only.
-2. TMDB's official-upload flag.
-3. "Official" wording in the video name.
-4. Full Trailer entries over Teasers.
-5. Theatrical/final trailer wording and recency as tie-breakers.
+Supported incoming IDs:
 
-Unknown-quality trailers are allowed when they are otherwise relevant. Explicit SD, 480p/480i, 360p/360i, 240p, or 144p labels are rejected before playback. When YouTube player metadata is reachable, confirmed 480p-or-lower playback is also rejected; if resolution inspection is unavailable, the TMDB candidate remains eligible. Obvious fan edits, AMVs, reactions, reviews, recaps, explanations, parodies, compilations, gameplay, featurettes, interviews, clips, and unrelated promo material are filtered. YouTube IDs are validated and duplicate IDs are collapsed to their strongest candidate. The native Nuvio/YouTube player chooses the actual available rendition; TrailerFlow does not claim that TMDB resolution is verified.
+- IMDb: `tt0133093`
+- TMDB: `tmdb:603`
+- TVDB: `tvdb:81189`
+- Series episodes: `tt0944947:1:2`, `tmdb:1399:2:4`, or `tvdb:81189:2:4`
 
-## IMDb primary
+The parser validates and normalizes encoded identifiers, rejects malformed percent escapes and unsafe numeric values, and preserves season/episode values for providers that support them.
 
-- Uses IMDb primary video metadata for the supplied IMDb title ID.
-- Inspects progressive MP4 encodings and HLS master playlists.
-- Accepts verified 1080p+ only.
-- Rejects 720p, SD/480p and unknown resolutions.
-- Falls back to TMDB if IMDb cannot provide an eligible playable rendition.
+KinoCheck accepts exactly one of its own ID, a TMDB ID, or an IMDb ID. TrailerFlow therefore:
+- Sends IMDb IDs directly as `imdb_id`.
+- Sends TMDB IDs directly as `tmdb_id`.
+- Translates TVDB IDs using TMDB's `/find/{id}?external_source=tvdb_id` endpoint, then sends the resulting TMDB ID to KinoCheck.
+- Uses the movie endpoint for movies and the show endpoint for series.
+- Checks any external IDs echoed in the KinoCheck entity and each individual video resource, rejecting contradictory IDs or media types.
+- Checks the returned resource type before selecting a video.
 
-## Reliability and performance
+No title-only search is used for KinoCheck matching. This avoids fuzzy title collisions and remakes being mistaken for the requested title.
 
-- **Single-flight resolution:** concurrent requests for the same title share one upstream IMDb/TMDB lookup.
-- **Bounded LRU cache:** frequently requested titles stay warm while old entries are evicted at capacity.
-- **Expiry-aware IMDb caching:** signed playback URLs are not cached beyond their safe expiry window.
-- **Short negative cache:** missing results are cached briefly to avoid hammering providers.
-- **Safe operational metrics:** `/api/status` exposes cache counters, cache capacity and in-flight resolution count without revealing secrets or signed trailer URLs.
+## KinoCheck trailer selection
 
-## AIOMetadata integration
+TrailerFlow follows the documented KinoCheck response structure:
+- Requests only the Trailer category for the video list.
+- Treats KinoCheck's automatically selected `trailer` resource as the preferred candidate when quality is equivalent.
+- Validates YouTube video IDs and requires the Trailer category.
+- Rejects entries also categorized as clips or featurettes, obvious fan edits/reactions/recaps, and explicit low-quality labels.
+- Inspects a bounded candidate pool using YouTube player metadata.
+- Rejects videos reported as unavailable/private/blocked and rejects confirmed playback below 720p.
+- Prefers the highest observed resolution, then KinoCheck's selected trailer, official/theatrical wording and view count.
+- If inspection cannot establish resolution, keeps the official KinoCheck candidate under its published minimum-1080p catalog guarantee but clearly labels playback resolution as unverified.
 
-- Standard `stream` resource for movies and series.
-- Accepts IMDb IDs (`tt…`), TMDB IDs (`tmdb:…`), and TVDB IDs (`tvdb:…`).
-- Returns `{ "streams": [...] }`, using direct `url` entries for verified-HD IMDb and `ytId` entries for flexible TMDB fallback.
-- No AIOMetadata fork, metadata-provider selection, catalog, or artwork configuration needs to change.
+KinoCheck does not expose season-specific filtering or season metadata. Anime and other series therefore receive a correctly matched series-level trailer, not a guaranteed trailer for the exact requested season. The series ID is still validated.
+
+## Playback inside Nuvio
+
+KinoCheck returns a YouTube video ID, not a direct MP4 file. TrailerFlow returns that ID using Nuvio's standard `ytId` stream field, allowing Nuvio's own player to handle playback. IMDb's verified direct playback URL remains supported. TMDB uses its YouTube video ID in the same Nuvio stream envelope.
+
+The stream endpoint returns the standard shape:
+
+```json
+{ "streams": [{ "name": "TrailerFlow · KinoCheck", "title": "KinoCheck · Official Trailer", "ytId": "abcdefghijk" }] }
+```
+
+## Reliability
+
+- **Sequential fallback:** no parallel provider race and no mixed-source results.
+- **One winner:** exactly one best stream per request.
+- **Single-flight:** simultaneous requests for the same title share one resolution.
+- **Bounded cache:** successful results are cached, with short negative caching for missing results.
+- **TVDB mapping cache:** successful TVDB-to-TMDB translations are cached for six hours.
+- **Provider circuit cooldown:** KinoCheck 429 responses trigger a 60-second cooldown; upstream 5xx responses trigger a 15-second cooldown.
+- **Deadlines and cancellation:** provider calls receive an abort signal and share the overall resolution budget.
+- **Stable Nuvio contract:** malformed IDs and transient provider failures return a clean `{ "streams": [] }` response rather than an HTML error.
+- **Safe diagnostics:** `/api/status` exposes provider order, selection policy, cache counters and KinoCheck cooldown state without exposing API keys.
+
+KinoCheck documents a default daily limit of 1,000 requests per client. Successful results and ID translations are cached to reduce calls. A registered API key can be configured for expanded access.
 
 ## Endpoints
 
-- `/manifest.json` — addon manifest.
-- `/stream/{type}/{videoId}.json` — Nuvio stream response.
-- `/api/status` — version, provider policy and safe performance counters.
+- `/manifest.json` — Nuvio addon manifest.
+- `/stream/{type}/{videoId}.json` — Nuvio-compatible stream response.
+- `/api/status` — version, provider policy and safe health diagnostics.
 - `/` — Control Center.
 
-## Requirements and local setup
+## Requirements and setup
 
-- Node.js 20+
-- TMDB API key
-- Internet access to IMDb and TMDB
+- Node.js 20.3+
+- TMDB API key (required for TVDB translation and TMDB fallback)
+- KinoCheck API key (optional; for expanded quota)
+- Internet access to IMDb, KinoCheck, TMDB and YouTube
 
-    npm install
-    cp .env.example .env
-    # Add TMDB_API_KEY to .env
-    npm start
+```bash
+npm install
+cp .env.example .env
+# Set TMDB_API_KEY; optionally set KINOCHECK_API_KEY
+npm start
+```
 
-Run tests with `npm test`.
+Run the test suite:
 
-## Install in Nuvio
-
-Use the deployed manifest URL in AIOMetadata's trailer addon settings:
-
-    https://YOUR-HOST/manifest.json
+```bash
+npm test
+```
 
 ## Configuration
 
 | Variable | Default | Description |
 |---|---:|---|
 | PORT | 7000 | HTTP port |
-| TMDB_API_KEY | — | TMDB API key for title ID mapping and fallback trailer entries |
-| REQUEST_TIMEOUT_MS | 6500 | Per-request provider timeout |
-| RESOLUTION_TIMEOUT_MS | 4800 | Total resolution budget (kept below AIOMetadata's 6-second default) |
-| CACHE_TTL_SECONDS | 21600 | Default successful-result cache duration |
-| CACHE_MAX_ENTRIES | 1000 | Maximum in-memory cache entries before LRU eviction |
+| TMDB_API_KEY | — | TMDB lookup, TVDB translation and fallback |
+| KINOCHECK_API_KEY | — | Optional KinoCheck key for expanded quota |
+| REQUEST_TIMEOUT_MS | 6500 | Maximum provider request timeout |
+| RESOLUTION_TIMEOUT_MS | 4800 | Total resolution budget |
+| CACHE_TTL_SECONDS | 21600 | Successful-result cache duration |
+| CACHE_MAX_ENTRIES | 1000 | Maximum in-memory cache entries |
+
+## Install in Nuvio
+
+Use the deployed manifest URL in AIOMetadata's trailer addon settings:
+
+```
+https://YOUR-HOST/manifest.json
+```
+
+No AIOMetadata metadata provider, catalog, artwork or library settings need to be changed.
 
 ## References
 
-- [Nuvio addon protocol](https://nuvio.tv/docs/addon-protocol)
+- [KinoCheck API documentation](https://api.kinocheck.com/)
 - [TMDB Find documentation](https://developer.themoviedb.org/docs/finding-data)
-- [TMDB videos documentation](https://developer.themoviedb.org/reference/movie-videos)
-- [Arc IMDb API client](https://github.com/ysosrs123/NuvioTV-Fork/blob/main/app/src/main/java/com/nuvio/tv/data/trailer/ImdbTrailerApi.kt)
-- [Arc IMDb resolver](https://github.com/ysosrs123/NuvioTV-Fork/blob/main/app/src/main/java/com/nuvio/tv/data/trailer/ImdbTrailerResolver.kt)
-- [Arc playback selector](https://github.com/ysosrs123/NuvioTV-Fork/blob/main/app/src/main/java/com/nuvio/tv/data/trailer/ImdbStreamSelector.kt)
-
-## Deployment
-
-A Dockerfile is included. GitHub Actions runs the Node test suite on pushes and pull requests to main.
+- [TMDB movie videos](https://developer.themoviedb.org/reference/movie-videos)
+- [Nuvio addon protocol](https://nuvio.tv/docs/addon-protocol)
 
 ## License
 
-MIT. Provider integrations remain subject to their own terms and licenses.
+MIT. Third-party provider services remain subject to their own terms and limits.

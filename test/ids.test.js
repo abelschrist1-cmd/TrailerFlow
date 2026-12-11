@@ -31,3 +31,10 @@ test("rejects malformed or unsupported IDs", () => {
   assert.equal(parseVideoId("tmdb:abc"), null);
   assert.equal(parseVideoId("tvdb:123/../../etc"), null);
 });
+
+test("rejects malformed percent escapes, unsafe numbers and oversized IDs", () => {
+  assert.equal(parseVideoId("tmdb%ZZ"), null);
+  assert.equal(parseVideoId("tmdb:0"), null);
+  assert.equal(parseVideoId("tvdb:999999999999999999999"), null);
+  assert.equal(parseVideoId("tt0133093:" + "9".repeat(10) + ":1"), null);
+});

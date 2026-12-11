@@ -8,8 +8,8 @@ test("player inspection reports the best available video resolution", () => {
 });
 
 test("unknown and audio-only formats remain unknown, not falsely verified", () => {
-  assert.equal(inspectPlayerResponse({streamingData:{formats:[{mimeType:"video/mp4",height:0}]}}).available,false);
-  assert.equal(inspectPlayerResponse({playabilityStatus:{status:"OK"},streamingData:{formats:[{mimeType:"audio/mp4",height:2160}]}}).available,false);
+  assert.equal(inspectPlayerResponse({playabilityStatus:{status:"OK"},streamingData:{formats:[{mimeType:"video/mp4",height:0}]}}).available,null);
+  assert.equal(inspectPlayerResponse({playabilityStatus:{status:"OK"},streamingData:{formats:[{mimeType:"audio/mp4",height:2160}]}}).available,null);
   assert.equal(inspectPlayerResponse({playabilityStatus:{status:"LOGIN_REQUIRED"},streamingData:{formats:[{mimeType:"video/mp4",height:2160}]}}).available,false);
 });
 
@@ -20,4 +20,18 @@ test("verifier validates ID and posts player request", async () => {
   assert.deepEqual(await verify("abcdefghijk"),{available:true,height:480});
   assert.match(request.url,/youtubei\/v1\/player/);
   assert.equal(JSON.parse(request.options.body).videoId,"abcdefghijk");
+});
+
+test("non-OK playability status is distinguished from unknown resolution", () => {
+  assert.deepEqual(
+    inspectPlayerResponse({ playabilityStatus: { status: "LOGIN_REQUIRED" } }),
+    { available: false, height: 0, reason: "LOGIN_REQUIRED" }
+  );
+});
+
+test("missing playability metadata is unknown rather than a false unavailable result", () => {
+  assert.deepEqual(
+    inspectPlayerResponse({ streamingData: { formats: [{ mimeType: "video/mp4", height: 1080 }] } }),
+    { available: null, height: 0, reason: "missing-playability-status" }
+  );
 });
