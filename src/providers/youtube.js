@@ -10,7 +10,8 @@ function reportedHeight(format) {
 
 export function inspectPlayerResponse(payload) {
   const status = payload?.playabilityStatus?.status;
-  if (status !== "OK") return { available: false, height: 0, reason: status || "missing-playability-status" };
+  if (!status) return { available: null, height: 0, reason: "missing-playability-status" };
+  if (status !== "OK") return { available: false, height: 0, reason: status };
   const formats = [
     ...(Array.isArray(payload?.streamingData?.formats) ? payload.streamingData.formats : []),
     ...(Array.isArray(payload?.streamingData?.adaptiveFormats) ? payload.streamingData.adaptiveFormats : [])
