@@ -13,10 +13,12 @@ const imdbStream = {
 
 test("a verified 1080p IMDb trailer wins and TMDB is never queried", async () => {
   let tmdbCalls = 0;
+  let kinoCalls = 0;
   const result = await resolveTrailer({
     parsed: { imdbId: "tt1234567", tmdbId: null, tvdbId: null, season: null, episode: null },
     type: "movie",
     imdbProvider: { timeoutMs: 100, resolve: async () => [imdbStream] },
+    kinoCheckProvider: { resolve: async () => { kinoCalls++; return []; } },
     tmdbProvider: { resolve: async () => { tmdbCalls++; return []; } }
   });
   assert.equal(result.source, "IMDb");
@@ -24,6 +26,7 @@ test("a verified 1080p IMDb trailer wins and TMDB is never queried", async () =>
   assert.equal(result.streams.length, 1);
   assert.equal(result.streams[0].url, imdbStream.url);
   assert.equal(tmdbCalls, 0);
+  assert.equal(kinoCalls, 0);
 });
 
 test("TMDB takes over with unverified-resolution candidates after IMDb fails strict HD", async () => {
@@ -87,18 +90,22 @@ test("KinoCheck is tried after IMDb and before TMDB, and wins when it finds a tr
           source: "KinoCheck",
           name: "TrailerFlow · KinoCheck",
           title: "KinoCheck · Official Trailer · 1080p observed",
-          ytId: "abcdefghijk",
-          description: "Source: https://kinocheck.com/trailer/abcdefghijk"
+          ytId: "abcdefghijk"
+        }, {
+          source: "KinoCheck",
+          name: "TrailerFlow · KinoCheck",
+          title: "KinoCheck · Alternate",
+          ytId: "lmnopqrstuv"
         }];
       }
     },
     tmdbProvider: { resolve: async () => { tmdbCalls++; return []; } }
   });
   assert.equal(result.source, "KinoCheck");
+  assert.equal(result.streams.length, 1);
   assert.equal(kinoCalls, 1);
   assert.equal(tmdbCalls, 0);
   assert.equal(result.streams[0].ytId, "abcdefghijk");
-  assert.match(result.streams[0].description, /kinocheck.com/);
 });
 
 test("TMDB remains the final fallback when KinoCheck has no matching trailer", async () => {
