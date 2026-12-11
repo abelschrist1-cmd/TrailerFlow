@@ -1,6 +1,6 @@
 # TrailerFlow
 
-**IMDb-first trailer discovery for Nuvio.**
+**Intelligent multi-ID trailer discovery and quality selection for Nuvio.**
 
 TrailerFlow is a standalone stream addon. It adds trailer playback options without replacing metadata supplied by AIOMetadata, Cinemeta, or other metadata addons.
 
@@ -8,13 +8,18 @@ TrailerFlow is a standalone stream addon. It adds trailer playback options witho
 
 Early development. The Nuvio protocol foundation, IMDb resolver, and TMDB fallback are implemented with regression tests. IMDb discovery follows the publicly visible resolver flow in Nuvio Arc as closely as a server-side addon can. The underlying IMDb GraphQL endpoint is undocumented and is not an official public API, so compatibility cannot be guaranteed.
 
-## Resolution order
+## Intelligent resolution engine
 
-1. **IMDb** — primary trailer source; choose the best verified playable rendition.
-2. **TMDB** — YouTube trailer fallback when IMDb has no usable HD source.
-3. **IMDb SD** — last resort only when neither IMDb HD nor another provider returns a trailer.
+TrailerFlow acts as the resolution and selection engine while AIOMetadata remains the metadata and integration layer.
 
-The addon does not invent trailer IDs or label unrelated clips as official trailers.
+1. **Identity normalization** — accepts IMDb IDs (tt…), direct TMDB IDs (tmdb:…), and TVDB IDs (tvdb:…). IMDb and TVDB identifiers are mapped through TMDB's external-ID Find endpoint; direct TMDB identifiers skip that lookup.
+2. **Multi-candidate IMDb discovery** — asks IMDb for up to eight primary video candidates instead of blindly accepting the first result.
+3. **Verified playback inspection** — evaluates available progressive MP4 and HLS master renditions, preserving the HLS master URL when it offers a higher resolution.
+4. **Cross-provider ranking** — compares returned candidates using resolution, official status, trailer-vs-teaser classification, and direct-playback availability.
+5. **1080p target policy** — 1080p and higher candidates are preferred. If none exist, TrailerFlow retains the best available lower/unknown-quality fallback instead of returning an empty result.
+6. **Bounded fallback** — the public IMDb title/video-page path remains available, and TMDB can supply YouTube trailer IDs when IMDb has no usable candidate.
+
+Resolution labels are evidence-based: IMDb quality is inspected from playback encodings and HLS manifests; TMDB's YouTube size field is provider-reported metadata, not a live YouTube stream probe. TrailerFlow does not upscale a source or claim that a 720p source is 1080p. The addon does not invent trailer IDs or label unrelated clips as official trailers.
 
 ## IMDb resolver: findings and implementation
 
@@ -48,9 +53,9 @@ Nuvio's protocol documents ytId, but a recent app issue reports that ytId-only s
 ## Current implementation
 
 - Nuvio manifest and stream endpoint.
-- Movie and series IMDb IDs, including encoded episode IDs (tt…:season:episode).
-- IMDb GraphQL primary-video lookup and public-page fallback.
-- MP4/HLS quality selection and signed-URL-aware caching.
+- Movie and series IMDb, TMDB, and TVDB identifiers, including encoded episode IDs (ID:season:episode).
+- IMDb GraphQL multi-video lookup (up to eight primary candidates) and public-page fallback.
+- MP4/HLS quality selection, global cross-provider ranking, and signed-URL-aware caching.
 - TMDB IMDb-ID mapping and YouTube fallback.
 - CORS, provider timeouts, in-memory cache, Dockerfile, and Node test suite.
 - No catalog or metadata resources; TrailerFlow does not compete with metadata addons.
