@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import { config } from "./config.js";
 import { parseVideoId } from "./matching/ids.js";
 import { rankCandidates } from "./matching/rank.js";
+import { resolveWithDeadline } from "./matching/provider-deadline.js";
 import { MemoryCache } from "./cache/memory-cache.js";
 import { createImdbProvider } from "./providers/imdb.js";
 import { createTmdbProvider } from "./providers/tmdb.js";
@@ -26,26 +27,6 @@ function sendJson(res, data, maxAge = 300) {
   res.end(JSON.stringify(data));
 }
 
-async function resolveWithTimeout(provider, parsed) {
-  let timer;
-  // AIOMetadata defaults to a 6-second trailer-addon deadline. Cap each
-  // provider below that budget so the addon can return before AIO falls back
-  // to its metadata-provider trailer. Providers still run concurrently.
-  const timeoutMs = Math.min(
-    provider.timeoutMs || config.requestTimeoutMs,
-    config.resolutionTimeoutMs
-  );
-  try {
-    return await Promise.race([
-      provider.resolve(parsed),
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`provider timeout after ${timeoutMs}ms`)), timeoutMs);
-      })
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 function signedUrlTtl(url) {
   try {
@@ -95,7 +76,10 @@ const server = createServer(async (req, res) => {
   // Resolve sources concurrently. The final selector ranks every candidate
   // together instead of blindly preferring whichever provider was listed first.
   const resolved = await Promise.all(providers.map(async provider => {
-    try { return await resolveWithTimeout(provider, { ...parsed, type }); }
+    try { return await resolveWithDeadline(provider, { ...parsed, type }, {
+      defaultTimeoutMs: config.requestTimeoutMs,
+      deadlineMs: config.resolutionTimeoutMs
+    }); }
     catch (error) { console.warn('[' + provider.name + '] ' + error.message); return []; }
   }));
 
