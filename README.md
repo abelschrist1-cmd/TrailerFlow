@@ -22,7 +22,7 @@ The AIOMetadata integration currently supplies an IMDb ID to the trailer addon; 
 
 ## Global YouTube discovery
 
-When `YOUTUBE_API_KEY` is configured, TrailerFlow also resolves the supplied IMDb/TMDB/TVDB identity to a title through TMDB and searches YouTube worldwide using the title, release year, and trailer intent. It requests embeddable, syndicated, public HD videos; checks video details and duration; removes obvious reactions, reviews, AMVs, recaps, and unrelated clips; then ranks title relevance and official-channel/title signals. Results are returned to AIOMetadata using its existing `ytId` stream field.
+When `YOUTUBE_API_KEY` is configured, TrailerFlow also resolves the supplied IMDb/TMDB/TVDB identity to a title through TMDB and searches YouTube worldwide using the title, release year, and trailer intent. It uses a configurable per-instance daily search budget (80 searches by default to protect the standard YouTube API quota), and requests embeddable, syndicated, public HD videos; checks video details and duration; removes obvious reactions, reviews, AMVs, recaps, and unrelated clips; then ranks title relevance and official-channel/title signals. Results are returned to AIOMetadata using its existing `ytId` stream field.
 
 The Control Center at `/` provides provider health, a manual title-search test, setup guidance, and the AIOMetadata manifest URL. `/api/status` exposes only whether providers are configured; it never returns secrets. `/api/search?title=...` is a diagnostic search endpoint and is not required for AIOMetadata playback.
 
@@ -111,6 +111,7 @@ Deploy the service to an HTTPS host, then add its manifest URL in Settings → C
 |---|---:|---|
 | PORT | 7000 | HTTP port |
 | TMDB_API_KEY | — | TMDB v3 API key |\n| YOUTUBE_API_KEY | — | YouTube Data API v3 key for global title search |
+| YOUTUBE_DAILY_SEARCH_LIMIT | 80 | Per-instance daily search.list budget (keeps default Google quota safe) |
 | REQUEST_TIMEOUT_MS | 6500 | Per-request TMDB timeout |
 | RESOLUTION_TIMEOUT_MS | 4800 | Total per-provider deadline; kept below AIOMetadata's documented 6-second default |
 | CACHE_TTL_SECONDS | 21600 | Default successful-result cache duration |
