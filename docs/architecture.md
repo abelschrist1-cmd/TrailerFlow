@@ -13,7 +13,7 @@ Reference: https://nuvio.tv/docs/addon-protocol.
 
 ## Provider pipeline
 
-IMDb and TMDB are queried concurrently so the response remains inside Nuvio's 30-second target. The returned array preserves the configured order: IMDb first, TMDB second. IMDb SD results are separated and only appended when no normal-quality provider returns a stream.
+IMDb, TMDB, and YouTube are queried concurrently under the addon resolution deadline. The final selector accepts only candidates marked `qualityVerified` by a provider that inspected an actual video rendition. It prefers 1080p+ across the complete pool and permits 720p only when no 1080p+ candidate exists. TMDB metadata-only YouTube records are never treated as quality evidence.
 
 Provider adapter contract:
 - name: provider name
@@ -50,16 +50,24 @@ TrailerFlow implements a server-side HTML version of that data extraction using 
 - Parse EXT-X-STREAM-INF variant resolutions; a variant must have a following URI.
 - Keep the master URL, not a child rendition URL, so separate audio groups remain available.
 - HLS replaces MP4 only when its verified height is higher. At equal resolution, progressive MP4 wins for faster startup.
-- If there is no HD MP4/HLS, SD MP4 is eligible only when every HLS check completed conclusively. The server defers this SD item until all normal-quality providers have been checked.
+- 720p is the minimum eligible resolution. SD and unknown resolutions are never selected, regardless of whether all HLS requests completed.
 
 ### Backoff and cache
 
 - HTTP 401/403/429 or GraphQL errors pause the IMDb data-service request for 30 minutes. The title-page fallback remains eligible.
 - Two consecutive transient data-service failures pause data-service requests for five minutes.
 - IMDb HD success cache: up to 30 minutes.
-- IMDb SD fallback cache: up to five minutes.
+- Verified 720p fallback cache: up to five minutes.
 - Negative results: five minutes.
 - Signed URL expiry is read from Expires, expires, expire, /expire/{epoch}/, or CloudFront Policy JSON. A 15-minute margin is applied so the addon does not hand out nearly expired links.
+
+## YouTube discovery and diagnostics
+
+- Manual title searches resolve the canonical TMDB title, release year, and production-company/network names when TMDB is configured. If that lookup fails, the diagnostic search continues with the supplied title and reports the identity-resolution failure.
+- Search uses several title-aware query variants and deduplicates results by YouTube video ID.
+- Diagnostics report query success/failure, raw and unique result counts, title/trailer matches, trusted-channel matches, format-inspection successes, rejected candidates, verified 1080p/720p counts, and the tier returned.
+- Each search and format-inspection request has a timeout. A failed client initialization is not permanently cached; later requests may retry.
+- A candidate is quality-eligible only when YouTube exposes a video format with a parsed height of at least 720p. 1080p+ wins globally; 720p is retained only when no 1080p+ candidate exists.
 
 ## TMDB fallback
 
@@ -78,6 +86,7 @@ References: https://developer.themoviedb.org/docs/finding-data and https://devel
 ## Known limitations
 
 - IMDb's GraphQL service is undocumented and may change or refuse requests.
+- YouTube's internal interfaces used by youtubei.js may change or be challenged; diagnostics make search and format-inspection failures distinguishable, but cannot guarantee the upstream service is available.
 - Server-side public-page parsing cannot reproduce Arc's in-app WebView behavior against WAF/bot challenges.
 - Nuvio documents ytId, but some app builds have reported that ytId-only stream items do not launch. TrailerFlow cannot solve YouTube's IP-bound playback extraction from a server without breaking client-side playback assumptions.
 - TMDB requires a user-provided API key.
