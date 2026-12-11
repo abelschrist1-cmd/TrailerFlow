@@ -127,26 +127,19 @@ test("SD MP4 is never selected, even when it is the only encoding", async () => 
   assert.equal(noFallback,null);
 });
 
-test("IMDb title page fallback is attempted after the data service refuses access", async () => {
-  const html = '<script id="__NEXT_DATA__">' + JSON.stringify({
-    props:{pageProps:{aboveTheFoldData:{primaryVideos:{edges:[{node:{
-      id:"vi123456789",playbackURLs:[enc("DEF_1080p")]
-    }}]}}}}
-  }) + '</script>';
+test("IMDb refusal triggers backoff and immediately yields to TMDB without HTML probing", async () => {
   const calls = [];
   const fetchImpl = async (url) => {
     calls.push(String(url));
     if (String(url).includes("graphql.imdb.com")) return {ok:false,status:403};
-    if (String(url).includes("/title/tt1234567/")) return {ok:true,status:200,text:async()=>html};
-    throw new Error("unexpected request");
+    throw new Error("IMDb HTML should not be requested after refusal");
   };
   const provider = createImdbProvider({fetchImpl});
-  const result = await provider.resolve({imdbId:"tt1234567"});
-  assert.equal(result[0].source,"IMDb");
-  assert.match(result[0].url,/1080p\.mp4$/);
-  assert.equal(calls.length,2);
+  assert.deepEqual(await provider.resolve({imdbId:"tt1234567"}), []);
+  assert.deepEqual(await provider.resolve({imdbId:"tt1234568"}), []);
+  assert.equal(calls.length,1);
+  assert.ok(calls[0].includes("graphql.imdb.com"));
 });
-
 test("IMDb video-page fallback is used when the title page exposes only a video id", async () => {
   const titleHtml = '<script id="__NEXT_DATA__">' + JSON.stringify({
     props:{pageProps:{aboveTheFoldData:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[]}}]}}}}
@@ -190,10 +183,11 @@ test("two transient API failures pause API calls while title-page fallback stays
   await provider.resolve({imdbId:"tt1234568"});
   await provider.resolve({imdbId:"tt1234569"});
   assert.equal(apiCalls,2);
-  assert.equal(pageCalls,3);
+  assert.equal(pageCalls,2);
   now += 5 * 60_000;
   await provider.resolve({imdbId:"tt1234570"});
   assert.equal(apiCalls,3);
+  assert.equal(pageCalls,3);
 });
 
 test("IMDb CloudFront Policy expiry is decoded with its custom Base64 alphabet", () => {
