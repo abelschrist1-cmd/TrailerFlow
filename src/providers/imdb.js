@@ -247,14 +247,16 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
   }
 
   async function lookupTitlePage(imdbId) {
-    const html = await requestHtml(fetchImpl, `https://www.imdb.com/title/${imdbId}/`, TITLE_PAGE_BUDGET_MS);
+    const pageTimeoutMs = Math.max(250, Math.min(timeoutMs, TITLE_PAGE_BUDGET_MS));
+    const videoTimeoutMs = Math.max(250, Math.min(timeoutMs, VIDEO_PAGE_BUDGET_MS));
+    const html = await requestHtml(fetchImpl, `https://www.imdb.com/title/${imdbId}/`, pageTimeoutMs);
     const result = parseImdbTitlePage(html, imdbId);
     if (result.status !== "found") return result;
     if ((result.videos || [result.video]).some(video => video.encodings.length)) return result;
 
     // If IMDb exposes video IDs without inline encodings, inspect the first
     // candidate's public video page rather than discarding the whole title.
-    const videoHtml = await requestHtml(fetchImpl, `https://www.imdb.com/video/${result.video.id}/`, VIDEO_PAGE_BUDGET_MS);
+    const videoHtml = await requestHtml(fetchImpl, `https://www.imdb.com/video/${result.video.id}/`, videoTimeoutMs);
     const videoPage = parseImdbVideoPage(videoHtml, result.video.id);
     return videoPage.status === "found"
       ? { ...videoPage, videos: [videoPage.video] }
@@ -270,16 +272,20 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
 
       // Query IMDb once for several primary videos instead of assuming its first
       // result is the best trailer. The public-page fallback remains available.
-      if (backoff.allowed()) {
-        try {
-          result = await lookupApi(imdbId);
-          if (result.refused) backoff.refused();
-          else if (result.status === "missing" || result.status === "found") backoff.succeeded();
-        } catch (error) {
-          if (error.refused) backoff.refused();
-          else backoff.failed();
-        }
+      const apiAllowed = backoff.allowed();
+      if (!apiAllowed) return [];
+      try {
+        result = await lookupApi(imdbId);
+        if (result.refused) backoff.refused();
+        else if (result.status === "missing" || result.status === "found") backoff.succeeded();
+      } catch (error) {
+        if (error.refused) backoff.refused();
+        else backoff.failed();
       }
+
+      // A refusal is a signal to stop probing IMDb, not to immediately retry
+      // through its HTML endpoint. During backoff we let TMDB take over.
+      if (result.refused) return [];
 
       let usedTitlePage = false;
       if (result.status === "pending") {
