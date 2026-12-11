@@ -242,6 +242,20 @@ test("IMDb GraphQL parser retains multiple primary video candidates", () => {
   assert.equal(result.video.id, "vi123456789");
 });
 
+
+test("IMDb 720p-only playback is rejected instead of returned", async () => {
+  const payload = {data:{title:{primaryVideos:{edges:[{node:{
+    id:"vi123456789",playbackURLs:[enc("DEF_720p")]
+  }}]}}}};
+  const fetchImpl = async url => {
+    if (String(url).includes("graphql.imdb.com")) return {ok:true,status:200,json:async()=>payload};
+    if (String(url).includes("/title/tt1234567/")) return {ok:true,status:200,text:async()=>"<html>no additional videos</html>"};
+    throw new Error("unexpected request");
+  };
+  const provider = createImdbProvider({fetchImpl});
+  assert.deepEqual(await provider.resolve({imdbId:"tt1234567"}),[]);
+});
+
 test("IMDb provider returns multiple candidates ordered by verified resolution", async () => {
   const payload = {
     data: { title: { primaryVideos: { edges: [
