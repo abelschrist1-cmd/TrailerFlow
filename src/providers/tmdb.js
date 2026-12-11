@@ -1,4 +1,4 @@
-const OBVIOUSLY_UNRELATED = /\\b(?:amv|fan[\\s-]?(?:made|edit)|reaction|reacts|review|recap|ending explained|explained|breakdown|analysis|mashup|compilation|gameplay|walkthrough|parody|spoof|music video|opening theme|ending theme|full movie)\\b/i;
+const OBVIOUSLY_UNRELATED = /\b(?:amv|fan[\s-]?(?:made|edit)|reaction|reacts|review|recap|ending explained|explained|breakdown|analysis|mashup|compilation|gameplay|walkthrough|parody|spoof|music video|opening theme|ending theme|full movie)\b/i;
 
 function isUsableVideo(video) {
   if (!video || video.site !== "YouTube" || !video.key) return false;
