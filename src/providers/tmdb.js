@@ -60,8 +60,18 @@ async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch) {
   if (!response.ok) throw new Error("TMDB responded " + response.status);
   return response.json();
 }
-function toStreams(videos) {
-  return rankVideos(videos).map(video => {
+async function toStreams(videos, inspectYoutube) {
+  const ranked = rankVideos(videos);
+  const checks = await Promise.all(ranked.map(async video => {
+    try { return [video.key, await inspectYoutube(video.key)]; }
+    catch { return [video.key, null]; }
+  }));
+  const observed = new Map(checks);
+  return ranked.filter(video => {
+    const result = observed.get(video.key);
+    // Reject confirmed SD/480p-or-lower, but fail open when resolution is unknown.
+    return !result || result.available !== true || Number(result.height) > 480;
+  }).map(video => {
     const hint = resolutionHint(video);
     return {
       name: "TrailerFlow · TMDB",
@@ -81,7 +91,7 @@ function toStreams(videos) {
     };
   });
 }
-export function createTmdbProvider({ apiKey, timeoutMs = 4500, fetchImpl = fetch }) {
+export function createTmdbProvider({ apiKey, timeoutMs = 4500, fetchImpl = fetch, inspectYoutube = async () => null }) {
 
   return {
     name: "TMDB",
@@ -105,7 +115,7 @@ export function createTmdbProvider({ apiKey, timeoutMs = 4500, fetchImpl = fetch
       }
       if (movie) {
         const data = await tmdbFetch("/movie/" + movie.id + "/videos", apiKey, timeoutMs, fetchImpl);
-        return toStreams(data.results);
+        return await toStreams(data.results, inspectYoutube);
       }
       if (show) {
         const path = season === null
@@ -117,7 +127,7 @@ export function createTmdbProvider({ apiKey, timeoutMs = 4500, fetchImpl = fetch
           data = await tmdbFetch("/tv/" + show.id + "/videos", apiKey, timeoutMs, fetchImpl);
           videos = rankVideos(data.results || []);
         }
-        return toStreams(videos);
+        return await toStreams(videos, inspectYoutube);
       }
       return [];
     }
