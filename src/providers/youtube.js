@@ -22,7 +22,7 @@ export function inspectPlayerResponse(payload) {
   const height = Math.max(0, ...heights);
   return height > 0
     ? { available: true, height }
-    : { available: false, height: 0, reason: "no-reported-video-resolution" };
+    : { available: null, height: 0, reason: "playable-but-resolution-unreported" };
 }
 
 export function createYoutubeVerifier({ fetchImpl = fetch, timeoutMs = 1600 } = {}) {
@@ -52,7 +52,6 @@ export function createYoutubeVerifier({ fetchImpl = fetch, timeoutMs = 1600 } = 
     });
     if (!response.ok) throw new Error("YouTube player verification responded " + response.status);
     const payload = await response.json();
-    const inspected = inspectPlayerResponse(payload);
-    return inspected.available ? inspected : null;
+    return inspectPlayerResponse(payload);
   };
 }
