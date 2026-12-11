@@ -6,8 +6,8 @@ function safeMessage(error) {
 }
 
 /**
- * IMDb is the only primary source. TMDB is a whole-provider fallback:
- * once we enter TMDB, no IMDb candidates are mixed into that result.
+ * Providers are queried sequentially. The first provider with one valid candidate wins;
+ * results from different providers are never mixed.
  */
 export async function resolveTrailer({
   parsed,
@@ -94,7 +94,7 @@ export async function resolveTrailer({
           name: item.name || "TrailerFlow · KinoCheck",
           title: item.title || "KinoCheck · trailer",
           ytId: item.ytId,
-          ...(item.description ? { description: item.description } : {})
+
         }));
       if (kinoStreams.length) {
         return { source: "KinoCheck", cacheTtlSeconds: 3600, streams: kinoStreams };
