@@ -74,7 +74,8 @@ export function createKinoCheckProvider({
       if (imdbId && /^tt\d{7,10}$/.test(imdbId)) {
         params.set("imdb_id", imdbId);
       } else if (tmdbId && /^\d{1,12}$/.test(String(tmdbId))) {
-        params.set("tmdb_id", String(tmdbId));
+        requestedTmdbId = String(tmdbId);
+        params.set("tmdb_id", requestedTmdbId);
       } else if (tvdbId) {
         const mapped = await mapTvdbToTmdb(tvdbId, signal, requestBudgetMs);
         if (!mapped) return [];
