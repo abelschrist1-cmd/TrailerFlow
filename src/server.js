@@ -17,12 +17,27 @@ const cache = new MemoryCache(config.cacheTtlSeconds);
 const providers = [
   createImdbProvider({ timeoutMs: 4000 }),
   createTmdbProvider({ apiKey: config.tmdbApiKey, timeoutMs: config.requestTimeoutMs }),
-  createYouTubeProvider({ apiKey: config.youtubeApiKey, tmdbApiKey: config.tmdbApiKey, timeoutMs: 3600 })
+  createYouTubeProvider({ apiKey: config.youtubeApiKey, tmdbApiKey: config.tmdbApiKey, timeoutMs: 4500 })
 ];
 const youtubeProvider = providers.find(provider => provider.name === "YouTube Search");
+const searchWindows = new Map();
+function allowManualSearch(req) {
+  const now = Date.now();
+  const key = req.socket.remoteAddress || "unknown";
+  const recent = (searchWindows.get(key) || []).filter(timestamp => now - timestamp < 60_000);
+  if (recent.length >= 12) { searchWindows.set(key, recent); return false; }
+  recent.push(now);
+  searchWindows.set(key, recent);
+  if (searchWindows.size > 5000) {
+    for (const [address, entries] of searchWindows) {
+      if (!entries.some(timestamp => now - timestamp < 60_000)) searchWindows.delete(address);
+    }
+  }
+  return true;
+}
 
-function sendJson(res, data, maxAge = 300) {
-  res.writeHead(200, {
+function sendJson(res, data, maxAge = 300, status = 200) {
+  res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "access-control-allow-origin": "*",
     "cache-control": `public, max-age=${maxAge}`
@@ -76,8 +91,9 @@ const server = createServer(async (req, res) => {
     const title = (url.searchParams.get("title") || "").trim().slice(0, 160);
     const year = (url.searchParams.get("year") || "").trim().slice(0, 4);
     const type = url.searchParams.get("type") === "series" ? "series" : "movie";
-    if (!title) return sendJson(res, { error: "Enter a title to search.", results: [] }, 0);
-    if (!config.youtubeApiKey) return sendJson(res, { error: "YouTube search is not configured. Add YOUTUBE_API_KEY to the private service environment.", results: [] }, 0);
+    if (!title) return sendJson(res, { error: "Enter a title to search.", results: [] }, 0, 400);
+    if (!allowManualSearch(req)) return sendJson(res, { error: "Search limit reached. Try again in a minute.", results: [] }, 0, 429);
+    if (!config.youtubeApiKey) return sendJson(res, { error: "YouTube search is not configured. Add YOUTUBE_API_KEY to the private service environment.", results: [] }, 0, 503);
     try {
       const found = await youtubeProvider.searchTitle({ title, year, type });
       return sendJson(res, { results: found.map(item => ({
@@ -89,7 +105,7 @@ const server = createServer(async (req, res) => {
       })) }, 30);
     } catch (error) {
       console.warn("[YouTube Search UI] " + error.message);
-      return sendJson(res, { error: "YouTube search is temporarily unavailable.", results: [] }, 0);
+      return sendJson(res, { error: "YouTube search is temporarily unavailable.", results: [] }, 0, 502);
     }
   }
 
