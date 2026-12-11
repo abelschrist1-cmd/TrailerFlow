@@ -215,3 +215,29 @@ test("untrusted-channel diagnostics show the rejected title and channel", async 
     reason: "unrecognizedChannel"
   });
 });
+
+
+test("format-unavailable diagnostics identify the candidate and player state", async () => {
+  const video = {
+    id: "formatmiss01",
+    title: { text: "Signal Official Trailer" },
+    author: { name: "Signal Studio Official", is_verified: true }
+  };
+  const provider = createYouTubeProvider({
+    clientFactory: async () => ({
+      async search() { return { videos: [video] }; },
+      async getBasicInfo() {
+        return {
+          basic_info: { title: "Signal Official Trailer" },
+          playability_status: { status: "ERROR", reason: "Video unavailable" }
+        };
+      }
+    })
+  });
+  const { results, diagnostics } = await provider.searchTitleDetailed({ title: "Signal" });
+  assert.deepEqual(results, []);
+  assert.equal(diagnostics.rejected.formatUnavailable, 1);
+  assert.equal(diagnostics.formatUnavailableSamples[0].videoId, "formatmiss01");
+  assert.equal(diagnostics.formatUnavailableSamples[0].playabilityStatus, "ERROR");
+  assert.ok(diagnostics.formatUnavailableSamples[0].infoKeys.includes("playability_status"));
+});
