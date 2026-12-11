@@ -1,8 +1,8 @@
 const API = "https://www.googleapis.com/youtube/v3";
 
 function normalize(value = "") {
-  return String(value).normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "")
-    .toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return String(value).normalize("NFKD").replace(/\\p{M}/gu, "")
+    .toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
 }
 
 function titleScore(title, target) {
