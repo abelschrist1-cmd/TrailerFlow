@@ -177,3 +177,41 @@ test("IMDb identity is resolved through TMDB before title-aware YouTube search",
   assert.equal(result.length, 1);
   assert.equal(result[0].ytId, "abcdefghijk");
 });
+
+test("recognized anime distributor channels can reach format verification", async () => {
+  const provider = createYouTubeProvider({
+    clientFactory: async () => fakeClient({
+      title: "I Want to Eat Your Pancreas Official Trailer",
+      channel: "TOHO animation チャンネル",
+      verified: false,
+      height: 1080
+    })
+  });
+  const { results, diagnostics } = await provider.searchTitleDetailed({
+    title: "I Want to Eat Your Pancreas", year: "2018", type: "movie"
+  });
+  assert.equal(diagnostics.trustedChannelMatches, 1);
+  assert.equal(diagnostics.candidatesInspected, 1);
+  assert.equal(diagnostics.formatInspectionSucceeded, 1);
+  assert.equal(diagnostics.verified1080p, 1);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].height, 1080);
+});
+
+test("untrusted-channel diagnostics show the rejected title and channel", async () => {
+  const provider = createYouTubeProvider({
+    clientFactory: async () => fakeClient({
+      title: "Signal Official Trailer",
+      channel: "Random Anime Uploads",
+      verified: false
+    })
+  });
+  const { results, diagnostics } = await provider.searchTitleDetailed({ title: "Signal" });
+  assert.deepEqual(results, []);
+  assert.equal(diagnostics.rejected.untrustedChannel, 1);
+  assert.deepEqual(diagnostics.rejectedSamples[0], {
+    title: "Signal Official Trailer",
+    channel: "Random Anime Uploads",
+    reason: "unrecognizedChannel"
+  });
+});
