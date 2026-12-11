@@ -9,7 +9,7 @@ test("player inspection reports the best available video resolution", () => {
 
 test("unknown and audio-only formats remain unknown, not falsely verified", () => {
   assert.equal(inspectPlayerResponse({playabilityStatus:{status:"OK"},streamingData:{formats:[{mimeType:"video/mp4",height:0}]}}).available,null);
-  assert.equal(inspectPlayerResponse({playabilityStatus:{status:"OK"},streamingData:{formats:[{mimeType:"audio/mp4",height:2160}]}}).available,false);
+  assert.equal(inspectPlayerResponse({playabilityStatus:{status:"OK"},streamingData:{formats:[{mimeType:"audio/mp4",height:2160}]}}).available,null);
   assert.equal(inspectPlayerResponse({playabilityStatus:{status:"LOGIN_REQUIRED"},streamingData:{formats:[{mimeType:"video/mp4",height:2160}]}}).available,false);
 });
 
