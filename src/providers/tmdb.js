@@ -59,11 +59,13 @@ function rankVideos(videos) {
     .slice(0, 8);
 }
 
-async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch) {
+async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch, externalSignal) {
   const safeTimeout = Math.max(250, Math.min(15_000, Number(timeoutMs) || 4500));
   const url = new URL("https://api.themoviedb.org/3" + path);
   url.searchParams.set("api_key", apiKey);
-  const response = await fetchImpl(url, { signal: AbortSignal.timeout(safeTimeout) });
+  const timeoutSignal = AbortSignal.timeout(safeTimeout);
+  const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
+  const response = await fetchImpl(url, { signal });
   if (!response.ok) throw new Error("TMDB responded " + response.status);
   const payload = await response.json();
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
@@ -72,10 +74,10 @@ async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch) {
   return payload;
 }
 
-async function toStreams(videos, inspectYoutube) {
+async function toStreams(videos, inspectYoutube, signal) {
   const ranked = rankVideos(videos);
   const checks = await Promise.all(ranked.map(async video => {
-    try { return [video.key, await inspectYoutube(video.key)]; }
+    try { return [video.key, await inspectYoutube(video.key, { signal })]; }
     catch { return [video.key, null]; }
   }));
   const observed = new Map(checks);
@@ -115,7 +117,7 @@ export function createTmdbProvider({
   return {
     name: "TMDB",
     timeoutMs: Math.max(250, Math.min(15_000, Number(timeoutMs) || 4500)),
-    async resolve({ imdbId, tmdbId, tvdbId, season, type }) {
+    async resolve({ imdbId, tmdbId, tvdbId, season, type, signal, timeoutMs: requestBudgetMs }) {
       if (!key || !["movie", "series"].includes(type)) return [];
       let movie = null;
       let show = null;
@@ -129,15 +131,15 @@ export function createTmdbProvider({
         if (!externalId || !externalSource) return [];
         const found = await tmdbFetch(
           "/find/" + encodeURIComponent(externalId) + "?external_source=" + externalSource,
-          key, this.timeoutMs, fetchImpl
+          key, Math.min(this.timeoutMs, requestBudgetMs || this.timeoutMs), fetchImpl, signal
         );
         movie = type === "movie" ? found.movie_results?.[0] || null : null;
         show = type === "series" ? found.tv_results?.[0] || null : null;
       }
 
       if (movie?.id) {
-        const data = await tmdbFetch("/movie/" + encodeURIComponent(movie.id) + "/videos", key, this.timeoutMs, fetchImpl);
-        return toStreams(data.results, inspectYoutube);
+        const data = await tmdbFetch("/movie/" + encodeURIComponent(movie.id) + "/videos", key, Math.min(this.timeoutMs, requestBudgetMs || this.timeoutMs), fetchImpl, signal);
+        return toStreams(data.results, inspectYoutube, signal);
       }
 
       if (show?.id) {
@@ -158,7 +160,7 @@ export function createTmdbProvider({
         // Retry series-level videos when season videos are absent, rejected by
         // quality inspection, or the season endpoint itself is unavailable.
         const seriesData = await tmdbFetch("/tv/" + encodeURIComponent(show.id) + "/videos", key, this.timeoutMs, fetchImpl);
-        return toStreams(seriesData.results, inspectYoutube);
+        return toStreams(seriesData.results, inspectYoutube, signal);
       }
       return [];
     }
