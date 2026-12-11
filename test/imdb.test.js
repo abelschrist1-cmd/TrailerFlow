@@ -227,3 +227,38 @@ test("IMDb retries title-page lookup when GraphQL playback URLs cannot be resolv
   assert.equal(result[0].source,"IMDb");
   assert.match(result[0].url,/1080p\.mp4$/);
 });
+
+
+test("IMDb GraphQL parser retains multiple primary video candidates", () => {
+  const result = parseImdbGraphql({
+    data: { title: { primaryVideos: { edges: [
+      { node: { id: "vi123456789", playbackURLs: [enc("DEF_720p")] } },
+      { node: { id: "vi123456790", playbackURLs: [enc("DEF_1080p")] } },
+      { node: { id: "vi123456791", playbackURLs: [enc("DEF_2160p")] } }
+    ] } } }
+  });
+  assert.equal(result.status, "found");
+  assert.equal(result.videos.length, 3);
+  assert.equal(result.video.id, "vi123456789");
+});
+
+test("IMDb provider returns multiple candidates ordered by verified resolution", async () => {
+  const payload = {
+    data: { title: { primaryVideos: { edges: [
+      { node: { id: "vi123456789", playbackURLs: [enc("DEF_720p")] } },
+      { node: { id: "vi123456790", playbackURLs: [enc("DEF_1080p")] } },
+      { node: { id: "vi123456791", playbackURLs: [enc("DEF_2160p")] } }
+    ] } } }
+  };
+  const fetchImpl = async (url) => {
+    if (String(url).includes("graphql.imdb.com")) {
+      return { ok: true, status: 200, json: async () => payload };
+    }
+    throw new Error("unexpected network request");
+  };
+  const provider = createImdbProvider({ fetchImpl });
+  const result = await provider.resolve({ imdbId: "tt1234567" });
+  assert.deepEqual(result.map(item => item.height), [2160, 1080, 720]);
+  assert.equal(result[0].fallback, false);
+  assert.equal(result[2].fallback, true);
+});
