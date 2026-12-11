@@ -103,7 +103,8 @@ export function parseImdbVideoPage(html, expectedVideoId) {
 export function highestHlsHeight(manifest) {
   const text = String(manifest || "");
   if (!text.trimStart().startsWith("#EXTM3U")) return 0;
-  const lines = text.split(/\r?\n/).map(line => line.trim());
+  const lines = text.split(/\r?
+/).map(line => line.trim());
   let highest = 0;
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].startsWith("#EXT-X-STREAM-INF:")) continue;
@@ -342,7 +343,8 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
           cacheTtlSeconds: Math.min(ttl, height < 1080 ? 300 : 1800),
           // 1080p is the target. 720p is retained only if no better provider
           // result exists; SD remains the final emergency fallback.
-          qualityVerified: true,\n          fallback: height < 1080
+          qualityVerified: true,
+          fallback: height < 1080
         };
       });
     }
