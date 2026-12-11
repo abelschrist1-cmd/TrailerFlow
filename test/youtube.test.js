@@ -80,3 +80,16 @@ test("YouTube search is safely disabled without an API key", async () => {
   const provider = createYouTubeProvider({ tmdbApiKey: "tmdb-key" });
   assert.deepEqual(await provider.searchTitle({ title: "Signal" }), []);
 });
+
+test("daily search budget prevents exhausting the default YouTube API quota", async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls += 1;
+    return { ok: true, json: async () => ({ items: [] }) };
+  };
+  const provider = createYouTubeProvider({ apiKey: "test-key", dailySearchLimit: 1, fetchImpl });
+  await provider.searchTitle({ title: "Signal" });
+  await provider.searchTitle({ title: "Another title" });
+  assert.equal(calls, 1);
+  assert.equal(provider.getQuotaStatus().remaining, 0);
+});
