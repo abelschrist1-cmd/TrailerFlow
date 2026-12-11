@@ -24,7 +24,7 @@ Candidates are scored in this order:
 4. Full Trailer entries over Teasers.
 5. Theatrical/final trailer wording and recency as tie-breakers.
 
-Unknown-quality trailers are rejected. Every candidate must pass the independent YouTube 1080p+ rendition check. Entries explicitly labelled SD, 480p/480i, 360p/360i, 240p, or 144p are rejected before verification. Obvious fan edits, AMVs, reactions, reviews, recaps, explanations, parodies, compilations, gameplay, featurettes, interviews, clips, and unrelated promo material are filtered. YouTube IDs are validated and duplicate IDs are collapsed to their strongest candidate. The native Nuvio/YouTube player chooses the actual available rendition.
+Unknown-quality trailers are rejected. Every candidate must pass the independent YouTube 1080p+ rendition check. Entries explicitly labelled SD, 480p/480i, 360p/360i, 240p, or 144p are rejected before verification. Obvious fan edits, AMVs, reactions, reviews, recaps, explanations, parodies, compilations, gameplay, featurettes, interviews, clips, and unrelated promo material are filtered. YouTube IDs are validated and duplicate IDs are collapsed to their strongest candidate. The native Nuvio/YouTube player chooses the actual available rendition; the verifier confirms that a 1080p+ video format is available before the ID is returned.
 
 ## IMDb primary
 
