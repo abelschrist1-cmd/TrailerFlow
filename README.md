@@ -51,7 +51,8 @@ For a hard playback lock, Nuvio would need to support a direct adaptive stream/m
 - Queries multiple primary video candidates.
 - Inspects progressive MP4 encodings and HLS master playlists.
 - Retains the HLS master URL when it offers the best verified resolution.
-- Accepts verified 1080p+ first; verified 720p is the fallback tier.\n- Never selects SD or unverified formats.
+- Accepts verified 1080p+ first; verified 720p is the fallback tier.
+- Never selects SD or unverified formats.
 
 IMDb's GraphQL endpoint is undocumented and may change or refuse server-side requests. If IMDb cannot be inspected, the other provider may still return a verified YouTube candidate.
 
@@ -64,7 +65,8 @@ IMDb's GraphQL endpoint is undocumented and may change or refuse server-side req
 - Uses `youtubei.js` (MIT-licensed, unofficial YouTube client).
 - No Google API key or Google search quota required.
 - Checks actual `formats` and `adaptive_formats` metadata.
-- Prefers 1080p+ and permits verified 720p only as a fallback.\n- Rejects SD, unknown, and uninspectable formats.
+- Prefers 1080p+ and permits verified 720p only as a fallback.
+- Rejects SD, unknown, and uninspectable formats.
 - Returns up to three top verified candidates.
 
 The unofficial YouTube client depends on YouTube's internal interfaces. Those interfaces can change, and server IPs may occasionally be challenged or blocked. If the engine cannot inspect a candidate, diagnostics record the failure and the candidate is rejected rather than guessing its quality.
