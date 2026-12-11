@@ -205,3 +205,26 @@ test("KinoCheck opens a short circuit after rate limiting", async () => {
   assert.equal(calls, 1);
   assert.equal(provider.getStats().cooldownActive, true);
 });
+
+test("KinoCheck accepts an exact IMDb-ID lookup when the provider omits nullable external-ID fields", async () => {
+  const calls = [];
+  const provider = createKinoCheckProvider({
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), headers: options.headers });
+      return {
+        ok: true,
+        json: async () => ({
+          title: "Example Movie",
+          trailer: video("abcdefghijk", "Official Trailer")
+        })
+      };
+    },
+    apiKey: "test-kino-key",
+    inspectYoutube: async () => ({ available: true, height: 1080 })
+  });
+  const result = await provider.resolve({ imdbId: "tt1234567", type: "movie" });
+  assert.equal(result[0].ytId, "abcdefghijk");
+  assert.match(calls[0].url, /imdb_id=tt1234567/);
+  assert.equal(calls[0].headers["X-Api-Key"], "test-kino-key");
+  assert.equal(calls[0].headers["X-Api-Host"], "api.kinocheck.com");
+});
