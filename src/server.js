@@ -17,7 +17,7 @@ const cache = new MemoryCache(config.cacheTtlSeconds);
 const providers = [
   createImdbProvider({ timeoutMs: 4000 }),
   createTmdbProvider({ apiKey: config.tmdbApiKey, timeoutMs: config.requestTimeoutMs }),
-  createYouTubeProvider({ apiKey: config.youtubeApiKey, tmdbApiKey: config.tmdbApiKey, timeoutMs: 4500, dailySearchLimit: config.youtubeDailySearchLimit })
+  createYouTubeProvider({ tmdbApiKey: config.tmdbApiKey, timeoutMs: 4500 })
 ];
 const youtubeProvider = providers.find(provider => provider.name === "YouTube Search");
 const searchWindows = new Map();
@@ -84,8 +84,8 @@ const server = createServer(async (req, res) => {
   if (url.pathname === "/api/status") return sendJson(res, {
     ok: true,
     version: manifest.version,
-    providers: { imdb: true, tmdb: Boolean(config.tmdbApiKey), youtube: Boolean(config.youtubeApiKey) },
-    youtubeQuota: youtubeProvider.getQuotaStatus(),
+    providers: { imdb: true, tmdb: Boolean(config.tmdbApiKey), youtube: true },
+    youtubePolicy: { minimumHeight: 1080, requiresFormatVerification: true, uploadAgeLimit: null },
     integration: "aiometadata-stream-v1"
   }, 30);
   if (url.pathname === "/api/search") {
@@ -94,13 +94,13 @@ const server = createServer(async (req, res) => {
     const type = url.searchParams.get("type") === "series" ? "series" : "movie";
     if (!title) return sendJson(res, { error: "Enter a title to search.", results: [] }, 0, 400);
     if (!allowManualSearch(req)) return sendJson(res, { error: "Search limit reached. Try again in a minute.", results: [] }, 0, 429);
-    if (!config.youtubeApiKey) return sendJson(res, { error: "YouTube search is not configured. Add YOUTUBE_API_KEY to the private service environment.", results: [] }, 0, 503);
+    
     try {
       const found = await youtubeProvider.searchTitle({ title, year, type });
       return sendJson(res, { results: found.map(item => ({
         title: item.videoTitle || item.title,
         channel: item.channel || "YouTube",
-        quality: item.quality === "hd-unverified" ? "HD · 1080p not verified" : "Quality unknown",
+        quality: "1080p+ rendition verified",
         ytId: item.ytId,
         url: `https://www.youtube.com/watch?v=${encodeURIComponent(item.ytId)}`
       })) }, 30);

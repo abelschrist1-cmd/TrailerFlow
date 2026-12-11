@@ -1,19 +1,18 @@
 {
   "name": "trailerflow",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": false,
-  "description": "Global YouTube trailer discovery and intelligent quality selection for Nuvio",
+  "description": "Strict 1080p+ original-trailer discovery and quality selection for Nuvio",
   "type": "module",
-  "engines": {
-    "node": ">=20"
-  },
+  "engines": { "node": ">=20" },
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "test": "node --test"
   },
   "dependencies": {
-    "dotenv": "^16.4.7"
+    "dotenv": "^16.4.7",
+    "youtubei.js": "^18.3.0"
   },
   "license": "MIT"
 }

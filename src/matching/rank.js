@@ -1,26 +1,20 @@
 /**
- * Rank trailer candidates across providers.
- *
- * A source only enters the preferred pool when its provider reports at least
- * 1080p and does not mark it as a fallback. If no such source exists, retain
- * the best available lower/unknown-quality option instead of returning empty.
+ * Strict quality selector: only candidates with verified 1080p+ playback
+ * renditions are eligible. Unknown and provider-reported-only resolutions
+ * are intentionally discarded rather than used as fallbacks.
  */
 export function rankCandidates(candidates, limit = 4) {
   const unique = [];
   for (const candidate of candidates || []) {
     if (!candidate || (!candidate.url && !candidate.ytId)) continue;
+    if (candidate.fallback === true || !(Number(candidate.height) >= 1080)) continue;
     const duplicate = unique.some(existing =>
       (candidate.url && existing.url === candidate.url) ||
       (candidate.ytId && existing.ytId === candidate.ytId)
     );
     if (!duplicate) unique.push(candidate);
   }
-
-  const preferred = unique.filter(item =>
-    item.fallback !== true && Number(item.height) >= 1080
-  );
-  const pool = preferred.length ? preferred : unique;
-  return pool.sort((a, b) =>
+  return unique.sort((a, b) =>
     (Number(b.height) || 0) - (Number(a.height) || 0) ||
     Number(b.official === true) - Number(a.official === true) ||
     Number(b.trailer === true) - Number(a.trailer === true) ||

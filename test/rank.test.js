@@ -2,24 +2,36 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { rankCandidates } from "../src/matching/rank.js";
 
-test("1080p and higher candidates outrank 720p fallbacks", () => {
+test("only verified 1080p+ candidates are eligible", () => {
   const ranked = rankCandidates([
-    { url: "https://cdn.test/720.mp4", height: 720, fallback: true },
-    { ytId: "abcdefghijk", height: 1080, fallback: false, official: true },
-    { url: "https://cdn.test/4k.mp4", height: 2160, fallback: false }
+    { url: "https://cdn.test/720.mp4", height: 720 },
+    { ytId: "abcdefghijk", height: 1080, official: true },
+    { url: "https://cdn.test/4k.mp4", height: 2160 }
   ]);
   assert.deepEqual(ranked.map(item => item.height), [2160, 1080]);
 });
 
-test("when no candidate reaches 1080p, best available fallback is retained", () => {
+test("no lower-quality or unknown-quality fallback is returned", () => {
   const ranked = rankCandidates([
-    { url: "https://cdn.test/480.mp4", height: 480, fallback: true },
-    { url: "https://cdn.test/720.mp4", height: 720, fallback: true }
+    { url: "https://cdn.test/720.mp4", height: 720, fallback: true },
+    { ytId: "abcdefghijk", height: 0, fallback: true },
+    { url: "https://cdn.test/unknown.mp4", height: 0 }
   ]);
-  assert.equal(ranked[0].height, 720);
+  assert.deepEqual(ranked, []);
 });
 
-test("official trailer breaks ties after resolution", () => {
+test("missing, undefined, and invalid resolution metadata are rejected", () => {
+  const ranked = rankCandidates([
+    { url: "https://cdn.test/missing.mp4" },
+    { url: "https://cdn.test/undefined.mp4", height: undefined },
+    { url: "https://cdn.test/invalid.mp4", height: "unknown" },
+    { url: "https://cdn.test/720.mp4", height: 720 },
+    { url: "https://cdn.test/1080.mp4", height: 1080 }
+  ]);
+  assert.deepEqual(ranked.map(item => item.height), [1080]);
+});
+
+test("official trailer breaks ties after verified resolution", () => {
   const ranked = rankCandidates([
     { ytId: "abcdefghijk", height: 1080, official: false, trailer: true },
     { ytId: "lmnopqrstuv", height: 1080, official: true, trailer: true }
