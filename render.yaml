@@ -13,6 +13,8 @@ services:
         value: production
       - key: TMDB_API_KEY
         sync: false
+      - key: KINOCHECK_API_KEY
+        sync: false
       - key: REQUEST_TIMEOUT_MS
         value: "6500"
       - key: RESOLUTION_TIMEOUT_MS
