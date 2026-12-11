@@ -69,15 +69,14 @@ export async function resolveTrailer({
       { defaultTimeoutMs: remainingMs, deadlineMs: remainingMs }
     );
 
-    // TMDB is intentionally permissive: its own video list is the identity
-    // association. Channel trust and exact YouTube resolution are not required.
-    // The TMDB adapter still filters obvious fan edits and unrelated content.
+    // TMDB identifies candidates; YouTube player metadata must independently
+    // verify a real 1080p+ video rendition before a candidate can pass.
     const streams = (tmdbResults || [])
-      .filter(item => item && (item.ytId || item.url))
+      .filter(item => item && item.qualityVerified === true && Number(item.height) >= 1080 && (item.ytId || item.url))
       .slice(0, 4)
       .map(item => ({
         name: item.name || "TrailerFlow · TMDB",
-        title: item.title || "TMDB trailer · resolution unverified",
+        title: item.title || `TMDB trailer · ${item.height}p verified`,
         ...(item.url ? { url: item.url } : {}),
         ...(item.ytId ? { ytId: item.ytId } : {})
       }));
