@@ -260,5 +260,6 @@ test("IMDb provider returns multiple candidates ordered by verified resolution",
   const result = await provider.resolve({ imdbId: "tt1234567" });
   assert.deepEqual(result.map(item => item.height), [2160, 1080]);
   assert.equal(result[0].fallback, false);
-  assert.equal(result[2].fallback, true);
+  assert.equal(result.length, 2);
+  assert.equal(result[1].fallback, false);
 });
