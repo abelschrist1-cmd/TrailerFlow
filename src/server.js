@@ -82,33 +82,54 @@ const server = createServer(async (req, res) => {
   if (cached) return sendJson(res, { streams: cached }, cached.some(item => item.url) ? 300 : config.cacheTtlSeconds);
 
   let cacheTtl = config.cacheTtlSeconds;
-  let fallbackTtl = 300;
-  // Resolve sources concurrently to stay within Nuvio's 30-second request target.
-  // Promise.all preserves provider declaration order in the merged stream list.
+  const candidates = [];
+  // Resolve sources concurrently. The final selector ranks every candidate
+  // together instead of blindly preferring whichever provider was listed first.
   const resolved = await Promise.all(providers.map(async provider => {
     try { return await resolveWithTimeout(provider, parsed); }
     catch (error) { console.warn('[' + provider.name + '] ' + error.message); return []; }
   }));
-  const streams = [];
-  const lowResolutionFallbacks = [];
+
   for (const result of resolved) {
     for (const item of result) {
-      const target = item.fallback ? lowResolutionFallbacks : streams;
-      if (item.cacheTtlSeconds) {
-        if (item.fallback) fallbackTtl = Math.min(fallbackTtl, item.cacheTtlSeconds);
-        else cacheTtl = Math.min(cacheTtl, item.cacheTtlSeconds);
-      }
-      if (item.ytId && !target.some(s => s.ytId === item.ytId)) {
-        target.push({ name: item.name, title: item.title, ytId: item.ytId });
-      } else if (item.url && !target.some(s => s.url === item.url)) {
-        target.push({ name: item.name, title: item.title, url: item.url });
-      }
+      if (item.cacheTtlSeconds) cacheTtl = Math.min(cacheTtl, item.cacheTtlSeconds);
+      const candidate = {
+        name: item.name || "TrailerFlow",
+        title: item.title || "Trailer",
+        height: Number(item.height) || 0,
+        official: item.official === true,
+        trailer: item.type === "Trailer",
+        direct: typeof item.url === "string",
+        url: item.url,
+        ytId: item.ytId,
+        fallback: item.fallback === true
+      };
+      if (!candidate.url && !candidate.ytId) continue;
+      const duplicate = candidates.some(existing =>
+        (candidate.url && existing.url === candidate.url) ||
+        (candidate.ytId && existing.ytId === candidate.ytId)
+      );
+      if (!duplicate) candidates.push(candidate);
     }
   }
-  if (streams.length === 0 && lowResolutionFallbacks.length) {
-    streams.push(...lowResolutionFallbacks);
-    cacheTtl = fallbackTtl;
-  }
+
+  // 1080p is the preferred floor. If no candidate reaches it, retain the
+  // best verified 720p/unknown-quality option rather than returning nothing.
+  const preferred = candidates.filter(item => !item.fallback && item.height >= 1080);
+  const pool = preferred.length ? preferred : candidates;
+  pool.sort((a, b) =>
+    b.height - a.height ||
+    Number(b.official) - Number(a.official) ||
+    Number(b.trailer) - Number(a.trailer) ||
+    Number(b.direct) - Number(a.direct)
+  );
+
+  const streams = pool.slice(0, 4).map(item => ({
+    name: item.name,
+    title: item.title,
+    ...(item.url ? { url: item.url } : {}),
+    ...(item.ytId ? { ytId: item.ytId } : {})
+  }));
   cache.set(cacheKey, streams, streams.length ? cacheTtl : 300);
   return sendJson(res, { streams }, streams.length ? cacheTtl : 300);
 });
