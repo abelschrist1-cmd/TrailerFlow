@@ -1,6 +1,6 @@
 # TrailerFlow
 
-**Intelligent IMDb-first trailer playback for Nuvio, with a flexible, smartly ranked TMDB fallback.**
+**Intelligent IMDb-first trailer playback for Nuvio, with KinoCheck discovery and a smartly ranked TMDB fallback.**
 
 TrailerFlow is a standalone stream addon that works alongside AIOMetadata. AIOMetadata remains responsible for title metadata and integration; TrailerFlow resolves trailer playback.
 
@@ -8,10 +8,17 @@ TrailerFlow is a standalone stream addon that works alongside AIOMetadata. AIOMe
 
 1. **IMDb first.** Resolve primary IMDb videos and inspect actual playback encodings.
 2. **IMDb strict quality gate.** Accept verified 1080p, 1440p or 4K only. Reject unknown, SD, 480p and 720p.
-3. **TMDB flexible fallback.** Allow unknown/unverified resolution; reject explicit SD/480p-or-lower labels and confirmed low-resolution playback when observable. Use available resolution hints for ranking, never as proof.
+3. **KinoCheck additional source.** Translate IMDb/TMDB IDs directly and TVDB IDs through TMDB, retrieve official trailer IDs, and pass them to Nuvio as YouTube streams. Reject confirmed sub-HD playback; when inspection is unavailable, retain the provider's stated 1080p minimum as an unverified guarantee.
+4. **TMDB flexible fallback.** Allow unknown/unverified resolution; reject explicit SD/480p-or-lower labels and confirmed low-resolution playback when observable. Use available resolution hints for ranking, never as proof.
 4. **No source mixing.** A response contains IMDb only or TMDB only.
 
 There is no YouTube smart-search engine. TrailerFlow does not run broad YouTube searches or depend on the unofficial `youtubei.js` client.
+
+## KinoCheck integration
+
+KinoCheck is queried by exact IMDb or TMDB identifier. For TVDB-only requests, TrailerFlow uses its configured TMDB API key to translate the TVDB ID to a TMDB series ID before calling KinoCheck. It uses /movies for movies and /shows for series; KinoCheck does not expose season-specific filtering, so series requests use the series-level trailer collection. The provider returns YouTube video IDs, which TrailerFlow exposes through Nuvio's normal ytId stream field so playback stays inside Nuvio. Trailer candidates must be categorized as trailers; clips, featurettes, fan edits, reactions and explicit low-quality labels are filtered. A positive playback inspection below 720p is rejected. Unknown inspection is allowed only because KinoCheck advertises a 1080p minimum, and is labelled unverified. Source attribution is retained in stream metadata.
+
+The public API documents a default limit of 1,000 requests per day. KINOCHECK_API_KEY is optional and can be added after registering for expanded access. See the [KinoCheck API](https://api.kinocheck.com/) and [KinoCheck embedding guidance](https://www.kinocheck.com/contact).
 
 ## Intelligent TMDB selection
 
@@ -60,7 +67,7 @@ Unknown-quality trailers are allowed when they are otherwise relevant. Explicit 
 
 - Node.js 20+
 - TMDB API key
-- Internet access to IMDb and TMDB
+- Internet access to IMDb, KinoCheck and TMDB
 
     npm install
     cp .env.example .env
@@ -80,7 +87,8 @@ Use the deployed manifest URL in AIOMetadata's trailer addon settings:
 | Variable | Default | Description |
 |---|---:|---|
 | PORT | 7000 | HTTP port |
-| TMDB_API_KEY | — | TMDB API key for title ID mapping and fallback trailer entries |
+| TMDB_API_KEY | — | TMDB API key for title ID mapping, TVDB-to-TMDB translation and fallback trailer entries |
+| KINOCHECK_API_KEY | — | Optional KinoCheck API key for expanded quota |
 | REQUEST_TIMEOUT_MS | 6500 | Per-request provider timeout |
 | RESOLUTION_TIMEOUT_MS | 4800 | Total resolution budget (kept below AIOMetadata's 6-second default) |
 | CACHE_TTL_SECONDS | 21600 | Default successful-result cache duration |
@@ -89,6 +97,7 @@ Use the deployed manifest URL in AIOMetadata's trailer addon settings:
 ## References
 
 - [Nuvio addon protocol](https://nuvio.tv/docs/addon-protocol)
+- [KinoCheck API documentation](https://api.kinocheck.com/)
 - [TMDB Find documentation](https://developer.themoviedb.org/docs/finding-data)
 - [TMDB videos documentation](https://developer.themoviedb.org/reference/movie-videos)
 - [Arc IMDb API client](https://github.com/ysosrs123/NuvioTV-Fork/blob/main/app/src/main/java/com/nuvio/tv/data/trailer/ImdbTrailerApi.kt)
