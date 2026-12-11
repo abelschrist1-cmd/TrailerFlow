@@ -11,12 +11,14 @@ function resolutionHint(video) {
   if (LOW_QUALITY_HINT.test(label)) return 480;
   return 0;
 }
+
 function isUsableVideo(video) {
   if (!video || video.site !== "YouTube" || !YOUTUBE_ID.test(String(video.key || ""))) return false;
   if (!["Trailer", "Teaser"].includes(video.type)) return false;
   const label = String(video.name || "");
   return !OBVIOUSLY_UNRELATED.test(label) && !LOW_QUALITY_HINT.test(label);
 }
+
 function qualityTier(video) {
   const height = resolutionHint(video);
   if (height >= 2160) return 4;
@@ -25,12 +27,14 @@ function qualityTier(video) {
   if (height >= 720) return 1;
   return 0;
 }
+
 function recencyScore(video) {
   const timestamp = Date.parse(video?.published_at || "");
   if (!Number.isFinite(timestamp)) return 0;
   const ageDays = Math.max(0, (Date.now() - timestamp) / 86_400_000);
   return Math.max(0, 10 - ageDays / 365);
 }
+
 function scoreVideo(video) {
   const name = String(video.name || "").toLowerCase();
   return qualityTier(video) * 1000 +
@@ -41,6 +45,7 @@ function scoreVideo(video) {
     (/\b(?:international|red band)\b/.test(name) ? 3 : 0) +
     recencyScore(video);
 }
+
 function rankVideos(videos) {
   const unique = new Map();
   for (const video of Array.isArray(videos) ? videos : []) {
@@ -53,13 +58,20 @@ function rankVideos(videos) {
       String(b.published_at || "").localeCompare(String(a.published_at || "")))
     .slice(0, 5);
 }
+
 async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch) {
+  const safeTimeout = Math.max(250, Math.min(15_000, Number(timeoutMs) || 4500));
   const url = new URL("https://api.themoviedb.org/3" + path);
   url.searchParams.set("api_key", apiKey);
-  const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
+  const response = await fetchImpl(url, { signal: AbortSignal.timeout(safeTimeout) });
   if (!response.ok) throw new Error("TMDB responded " + response.status);
-  return response.json();
+  const payload = await response.json();
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("TMDB returned an invalid response");
+  }
+  return payload;
 }
+
 async function toStreams(videos, inspectYoutube) {
   const ranked = rankVideos(videos);
   const checks = await Promise.all(ranked.map(async video => {
@@ -91,43 +103,57 @@ async function toStreams(videos, inspectYoutube) {
     };
   });
 }
-export function createTmdbProvider({ apiKey, timeoutMs = 4500, fetchImpl = fetch, inspectYoutube = async () => null }) {
+
+export function createTmdbProvider({
+  apiKey,
+  timeoutMs = 4500,
+  fetchImpl = fetch,
+  inspectYoutube = async () => null
+} = {}) {
+  const key = String(apiKey || "").trim();
 
   return {
     name: "TMDB",
-    timeoutMs,
+    timeoutMs: Math.max(250, Math.min(15_000, Number(timeoutMs) || 4500)),
     async resolve({ imdbId, tmdbId, tvdbId, season, type }) {
-      if (!apiKey) return [];
-      let movie = null, show = null;
-      if (tmdbId) {
-        if (type === "movie") movie = { id: tmdbId };
-        else show = { id: tmdbId };
+      if (!key || !["movie", "series"].includes(type)) return [];
+      let movie = null;
+      let show = null;
+
+      if (tmdbId && /^\d{1,12}$/.test(String(tmdbId))) {
+        if (type === "movie") movie = { id: String(tmdbId) };
+        else show = { id: String(tmdbId) };
       } else {
         const externalId = imdbId || tvdbId;
         const externalSource = imdbId ? "imdb_id" : tvdbId ? "tvdb_id" : null;
         if (!externalId || !externalSource) return [];
         const found = await tmdbFetch(
           "/find/" + encodeURIComponent(externalId) + "?external_source=" + externalSource,
-          apiKey, timeoutMs, fetchImpl
+          key, this.timeoutMs, fetchImpl
         );
         movie = type === "movie" ? found.movie_results?.[0] || null : null;
         show = type === "series" ? found.tv_results?.[0] || null : null;
       }
-      if (movie) {
-        const data = await tmdbFetch("/movie/" + movie.id + "/videos", apiKey, timeoutMs, fetchImpl);
-        return await toStreams(data.results, inspectYoutube);
+
+      if (movie?.id) {
+        const data = await tmdbFetch("/movie/" + encodeURIComponent(movie.id) + "/videos", key, this.timeoutMs, fetchImpl);
+        return toStreams(data.results, inspectYoutube);
       }
-      if (show) {
-        const path = season === null
-          ? "/tv/" + show.id + "/videos"
-          : "/tv/" + show.id + "/season/" + season + "/videos";
-        let data = await tmdbFetch(path, apiKey, timeoutMs, fetchImpl);
-        let videos = rankVideos(data.results || []);
-        if (season !== null && videos.length === 0) {
-          data = await tmdbFetch("/tv/" + show.id + "/videos", apiKey, timeoutMs, fetchImpl);
-          videos = rankVideos(data.results || []);
+
+      if (show?.id) {
+        if (season !== null && season !== undefined) {
+          const seasonData = await tmdbFetch(
+            "/tv/" + encodeURIComponent(show.id) + "/season/" + encodeURIComponent(season) + "/videos",
+            key, this.timeoutMs, fetchImpl
+          );
+          const seasonStreams = await toStreams(seasonData.results, inspectYoutube);
+          if (seasonStreams.length) return seasonStreams;
         }
-        return await toStreams(videos, inspectYoutube);
+
+        // Important: retry series-level videos when season videos are absent OR
+        // present but unusable after quality inspection. This avoids false misses.
+        const seriesData = await tmdbFetch("/tv/" + encodeURIComponent(show.id) + "/videos", key, this.timeoutMs, fetchImpl);
+        return toStreams(seriesData.results, inspectYoutube);
       }
       return [];
     }
