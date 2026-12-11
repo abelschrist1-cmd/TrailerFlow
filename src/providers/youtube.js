@@ -134,6 +134,7 @@ function emptyDiagnostics(title, year, type) {
       inspectionError: 0
     },
     rejectedSamples: [],
+    formatUnavailableSamples: [],
     returnedQuality: null
   };
 }
@@ -314,6 +315,16 @@ export function createYouTubeProvider({
         const streamingData = info?.streaming_data;
         if (!streamingData) {
           diagnostics.rejected.formatUnavailable += 1;
+          if (diagnostics.formatUnavailableSamples.length < 5) {
+            const playability = info?.playability_status || info?.playabilityStatus || {};
+            diagnostics.formatUnavailableSamples.push({
+              videoId: String(id || "").slice(0, 32),
+              title: String(candidate.video.title?.text || candidate.video.title || "").slice(0, 180),
+              channel: String(candidate.channelName || "").slice(0, 120),
+              infoKeys: Object.keys(info || {}).slice(0, 20),
+              playabilityStatus: String(playability.status || playability.reason || "notReported").slice(0, 100)
+            });
+          }
           return null;
         }
         diagnostics.formatInspectionSucceeded += 1;
