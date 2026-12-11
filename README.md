@@ -1,21 +1,21 @@
 # TrailerFlow
 
-**Intelligent IMDb-first trailer playback for Nuvio, with independently verified 1080p+ TMDB fallback.**
+**Intelligent IMDb-first trailer playback for Nuvio, with a flexible, smartly ranked TMDB fallback.**
 
 TrailerFlow is a standalone stream addon that works alongside AIOMetadata. AIOMetadata remains responsible for title metadata and integration; TrailerFlow resolves trailer playback.
 
 ## Provider priority
 
 1. **IMDb first.** Resolve primary IMDb videos and inspect actual playback encodings.
-2. **Strict 1080p+ only.** Accept verified 1080p, 1440p or 4K. Never accept 720p, SD or unknown renditions.
-3. **TMDB fallback.** TMDB supplies candidate YouTube IDs; YouTube player metadata must independently confirm an actual 1080p+ video rendition.
+2. **IMDb strict quality gate.** Accept verified 1080p, 1440p or 4K only. Reject unknown, SD, 480p and 720p.
+3. **TMDB flexible fallback.** Allow unknown/unverified resolution; reject only explicit SD, 480p and lower-quality labels. Use available resolution hints for ranking, never as proof.
 4. **No source mixing.** A response contains IMDb only or TMDB only.
 
 There is no YouTube smart-search engine. TrailerFlow does not run broad YouTube searches or depend on the unofficial `youtubei.js` client.
 
 ## Intelligent TMDB selection
 
-TMDB's video list identifies candidate trailer IDs but does not establish playback quality. TrailerFlow independently inspects YouTube player metadata and returns a candidate only when a video rendition of at least 1080p is reported. TMDB's numeric `size` field and title text are never treated as proof.
+TMDB's video list identifies candidate trailer IDs but does not establish playback quality. TrailerFlow intentionally allows unknown/unverified resolution from TMDB so useful official trailers are not discarded. Resolution hints help ranking only; they are never represented as verified playback quality.
 
 Candidates are scored in this order:
 1. Explicit resolution hints in the video name (4K, 1440p, 1080p, 720p); ranking hints only.
@@ -24,7 +24,7 @@ Candidates are scored in this order:
 4. Full Trailer entries over Teasers.
 5. Theatrical/final trailer wording and recency as tie-breakers.
 
-Unknown-quality trailers are rejected. Every candidate must pass the independent YouTube 1080p+ rendition check. Entries explicitly labelled SD, 480p/480i, 360p/360i, 240p, or 144p are rejected before verification. Obvious fan edits, AMVs, reactions, reviews, recaps, explanations, parodies, compilations, gameplay, featurettes, interviews, clips, and unrelated promo material are filtered. YouTube IDs are validated and duplicate IDs are collapsed to their strongest candidate. The native Nuvio/YouTube player chooses the actual available rendition; the verifier confirms that a 1080p+ video format is available before the ID is returned.
+Unknown-quality trailers are allowed when they are otherwise relevant. Explicit SD, 480p/480i, 360p/360i, 240p, or 144p labels are rejected. Entries explicitly labelled SD, 480p/480i, 360p/360i, 240p, or 144p are rejected before verification. Obvious fan edits, AMVs, reactions, reviews, recaps, explanations, parodies, compilations, gameplay, featurettes, interviews, clips, and unrelated promo material are filtered. YouTube IDs are validated and duplicate IDs are collapsed to their strongest candidate. The native Nuvio/YouTube player chooses the actual available rendition; TrailerFlow does not claim that TMDB resolution is verified.
 
 ## IMDb primary
 
@@ -46,7 +46,7 @@ Unknown-quality trailers are rejected. Every candidate must pass the independent
 
 - Standard `stream` resource for movies and series.
 - Accepts IMDb IDs (`tt…`), TMDB IDs (`tmdb:…`), and TVDB IDs (`tvdb:…`).
-- Returns `{ "streams": [...] }`, using direct `url` entries for IMDb and `ytId` entries for TMDB.
+- Returns `{ "streams": [...] }`, using direct `url` entries for verified-HD IMDb and `ytId` entries for flexible TMDB fallback.
 - No AIOMetadata fork, metadata-provider selection, catalog, or artwork configuration needs to change.
 
 ## Endpoints
