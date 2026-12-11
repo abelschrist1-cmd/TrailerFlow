@@ -21,7 +21,7 @@ test("direct TMDB IDs resolve without an IMDb lookup and do not claim verified q
   const provider = createTmdbProvider({ apiKey: "test-key", timeoutMs: 1000, fetchImpl });
   const result = await provider.resolve({ tmdbId: "603", type: "movie", season: null });
   assert.equal(calls.length, 1);
-  assert.match(calls[0], /movie\\/603\\/videos/);
+  assert.ok(calls[0].includes("/movie/603/videos"));
   assert.deepEqual(result.map(item => item.height), [0, 0]);
   assert.ok(result.every(item => item.fallback === true));
   assert.ok(result.every(item => item.qualityVerified === false));
