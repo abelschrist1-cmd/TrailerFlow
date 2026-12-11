@@ -124,3 +124,82 @@ test("KinoCheck rejects mismatched external IDs and non-trailer or low-quality e
   });
   assert.deepEqual(await provider.resolve({ tmdbId: "603", type: "movie" }), []);
 });
+
+test("KinoCheck follows its documented nested resource IDs and validates resource type", async () => {
+  const fetchImpl = async () => ({
+    ok: true,
+    json: async () => ({
+      title: "Example Series",
+      resource: { type: "show", imdb_id: "tt1234567", tmdb_id: 1399 },
+      trailer: video("abcdefghijk", "Official Series Trailer"),
+      videos: []
+    })
+  });
+  const provider = createKinoCheckProvider({ fetchImpl, inspectYoutube: async () => ({ available: true, height: 1080 }) });
+  const result = await provider.resolve({ imdbId: "tt1234567", type: "series" });
+  assert.equal(result.length, 1);
+  assert.equal(result[0].ytId, "abcdefghijk");
+  assert.deepEqual(await provider.resolve({ imdbId: "tt1234567", type: "movie" }), []);
+});
+
+test("KinoCheck rejects a contradictory nested external ID", async () => {
+  const fetchImpl = async () => ({
+    ok: true,
+    json: async () => ({
+      resource: { type: "movie", imdb_id: "tt9999999", tmdb_id: 603 },
+      trailer: video("abcdefghijk", "Official Trailer")
+    })
+  });
+  const provider = createKinoCheckProvider({ fetchImpl, inspectYoutube: async () => ({ available: true, height: 1080 }) });
+  assert.deepEqual(await provider.resolve({ imdbId: "tt1234567", type: "movie" }), []);
+});
+
+test("KinoCheck prefers the best observed rendition and skips unavailable videos", async () => {
+  const fetchImpl = async () => ({
+    ok: true,
+    json: async () => ({
+      tmdb_id: 603,
+      trailer: video("abcdefghijk", "Official Theatrical Trailer", "900000"),
+      videos: [
+        video("lmnopqrstuv", "Official Final Trailer", "500"),
+        { ...video("mnopqrstuvw", "Official Clip"), categories: ["Trailer", "Clip"] }
+      ]
+    })
+  });
+  const provider = createKinoCheckProvider({
+    fetchImpl,
+    inspectYoutube: async id => id === "abcdefghijk"
+      ? { available: false, height: 0, reason: "UNPLAYABLE" }
+      : { available: true, height: 1080 }
+  });
+  const result = await provider.resolve({ tmdbId: "603", type: "movie" });
+  assert.deepEqual(result.map(item => item.ytId), ["lmnopqrstuv"]);
+});
+
+test("KinoCheck retains unknown-resolution official trailers but labels them unverified", async () => {
+  const fetchImpl = async () => ({
+    ok: true,
+    json: async () => ({
+      tmdb_id: 603,
+      trailer: video("abcdefghijk", "Official Theatrical Trailer")
+    })
+  });
+  const provider = createKinoCheckProvider({ fetchImpl, inspectYoutube: async () => null });
+  const result = await provider.resolve({ tmdbId: "603", type: "movie" });
+  assert.equal(result.length, 1);
+  assert.equal(result[0].qualityVerified, false);
+  assert.equal(result[0].resolutionVerified, false);
+  assert.match(result[0].title, /1080p provider guarantee/);
+});
+
+test("KinoCheck opens a short circuit after rate limiting", async () => {
+  let calls = 0;
+  const provider = createKinoCheckProvider({
+    fetchImpl: async () => { calls++; return { ok: false, status: 429 }; },
+    now: () => 1000
+  });
+  await assert.rejects(provider.resolve({ tmdbId: "603", type: "movie" }), /429/);
+  assert.deepEqual(await provider.resolve({ tmdbId: "603", type: "movie" }), []);
+  assert.equal(calls, 1);
+  assert.equal(provider.getStats().cooldownActive, true);
+});
