@@ -124,6 +124,39 @@ test("diagnostics count format-inspection failures", async () => {
   assert.equal(diagnostics.rejected.inspectionError, 1);
 });
 
+
+test("manual title diagnostics enrich title and channel matching from TMDB", async () => {
+  const fetchImpl = async url => {
+    const parsed = new URL(String(url));
+    if (parsed.pathname === "/3/search/movie") {
+      return { ok: true, json: async () => ({
+        results: [{ id: 603, title: "Signal", release_date: "2016-01-01" }]
+      }) };
+    }
+    if (parsed.pathname === "/3/movie/603") {
+      return { ok: true, json: async () => ({
+        title: "Signal",
+        release_date: "2016-01-01",
+        production_companies: [{ name: "Signal Studio" }]
+      }) };
+    }
+    throw new Error("Unexpected request " + parsed);
+  };
+  const provider = createYouTubeProvider({
+    tmdbApiKey: "tmdb-key",
+    fetchImpl,
+    clientFactory: async () => fakeClient({ channel: "Signal Studio Official", verified: false })
+  });
+  const { results, diagnostics } = await provider.searchTitleDetailed({
+    title: "Signal", year: "2016", type: "movie"
+  });
+  assert.equal(diagnostics.identityResolved, true);
+  assert.equal(diagnostics.canonicalTitle, "Signal");
+  assert.equal(diagnostics.productionCompanyCount, 1);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].channel, "Signal Studio Official");
+});
+
 test("IMDb identity is resolved through TMDB before title-aware YouTube search", async () => {
   const fetchImpl = async url => {
     const parsed = new URL(String(url));
