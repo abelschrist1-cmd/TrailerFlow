@@ -1,6 +1,6 @@
 {
   "name": "trailerflow",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": false,
   "description": "IMDb-first HD trailer playback with KinoCheck and TMDB fallbacks",
   "type": "module",
