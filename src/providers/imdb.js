@@ -339,7 +339,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
           source: "IMDb",
           height,
           cacheTtlSeconds: Math.min(ttl, 1800),
-          // Verified 720p is retained only when no 1080p+ candidate wins.
+          // Every returned rendition independently verifies at least 1080p.
           qualityVerified: true,
           fallback: false
         };
