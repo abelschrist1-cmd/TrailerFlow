@@ -62,7 +62,7 @@ export function createYouTubeProvider({
 } = {}) {
   async function searchTitle({ title, year, type }) {
     if (!apiKey || !title) return [];
-    const query = [title, year, "official trailer"].filter(Boolean).join(" ");
+    const query = [title, year, "trailer"].filter(Boolean).join(" ");
     const search = await googleFetch("search", {
       part: "snippet",
       type: "video",
@@ -72,7 +72,6 @@ export function createYouTubeProvider({
       videoEmbeddable: "true",
       videoSyndicated: "true",
       videoDefinition: "high",
-      relevanceLanguage: "en"
       // No regionCode is sent: search remains worldwide rather than
       // restricting results to the server's hosting country.
     }, apiKey, timeoutMs, fetchImpl);
@@ -125,8 +124,8 @@ export function createYouTubeProvider({
       const source = parsed.imdbId ? "imdb_id" : parsed.tvdbId ? "tvdb_id" : null;
       if (!externalId || !source) return null;
       const found = await tmdbFetch(`/find/${encodeURIComponent(externalId)}?external_source=${source}`, tmdbApiKey, timeoutMs, fetchImpl);
-      movie = found.movie_results?.[0] || null;
-      show = found.tv_results?.[0] || null;
+      movie = parsed.type === "movie" ? (found.movie_results?.[0] || null) : null;
+      show = parsed.type === "series" ? (found.tv_results?.[0] || null) : null;
     }
     const entity = movie || show;
     if (!entity?.id) return null;
