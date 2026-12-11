@@ -1,15 +1,29 @@
 {
   "id": "com.trailerflow.nuvio",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "name": "TrailerFlow",
-  "description": "Multi-ID trailer discovery with intelligent cross-provider quality ranking.",
-  "types": ["movie", "series"],
-  "idPrefixes": ["tt", "tmdb:", "tvdb:"],
+  "description": "Multi-source trailer discovery with intelligent quality ranking and global YouTube search.",
+  "types": [
+    "movie",
+    "series"
+  ],
+  "idPrefixes": [
+    "tt",
+    "tmdb:",
+    "tvdb:"
+  ],
   "resources": [
     {
       "name": "stream",
-      "types": ["movie", "series"],
-      "idPrefixes": ["tt", "tmdb:", "tvdb:"]
+      "types": [
+        "movie",
+        "series"
+      ],
+      "idPrefixes": [
+        "tt",
+        "tmdb:",
+        "tvdb:"
+      ]
     }
   ],
   "catalogs": []
