@@ -24,7 +24,7 @@ Candidates are scored in this order:
 4. Full Trailer entries over Teasers.
 5. Theatrical/final trailer wording and recency as tie-breakers.
 
-Unknown-quality trailers are allowed when they are otherwise relevant. Explicit SD, 480p/480i, 360p/360i, 240p, or 144p labels are rejected. When YouTube player metadata is reachable, confirmed 480p-or-lower playback is also rejected; if resolution inspection is unavailable, the TMDB candidate remains eligible. Entries explicitly labelled SD, 480p/480i, 360p/360i, 240p, or 144p are rejected before verification. Obvious fan edits, AMVs, reactions, reviews, recaps, explanations, parodies, compilations, gameplay, featurettes, interviews, clips, and unrelated promo material are filtered. YouTube IDs are validated and duplicate IDs are collapsed to their strongest candidate. The native Nuvio/YouTube player chooses the actual available rendition; TrailerFlow does not claim that TMDB resolution is verified.
+Unknown-quality trailers are allowed when they are otherwise relevant. Explicit SD, 480p/480i, 360p/360i, 240p, or 144p labels are rejected before playback. When YouTube player metadata is reachable, confirmed 480p-or-lower playback is also rejected; if resolution inspection is unavailable, the TMDB candidate remains eligible. Obvious fan edits, AMVs, reactions, reviews, recaps, explanations, parodies, compilations, gameplay, featurettes, interviews, clips, and unrelated promo material are filtered. YouTube IDs are validated and duplicate IDs are collapsed to their strongest candidate. The native Nuvio/YouTube player chooses the actual available rendition; TrailerFlow does not claim that TMDB resolution is verified.
 
 ## IMDb primary
 
