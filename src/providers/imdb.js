@@ -103,8 +103,7 @@ export function parseImdbVideoPage(html, expectedVideoId) {
 export function highestHlsHeight(manifest) {
   const text = String(manifest || "");
   if (!text.trimStart().startsWith("#EXTM3U")) return 0;
-  const lines = text.split(/\r?
-/).map(line => line.trim());
+  const lines = text.split(/\r?\n/).map(line => line.trim());
   let highest = 0;
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].startsWith("#EXT-X-STREAM-INF:")) continue;
@@ -115,7 +114,6 @@ export function highestHlsHeight(manifest) {
   }
   return highest;
 }
-
 export function selectMp4(encodings, minimumHeight = 720) {
   return encodings.filter(item => item.mp4 && item.height >= minimumHeight)
     .sort((a, b) => b.height - a.height)[0] || null;
