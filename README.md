@@ -30,7 +30,7 @@ KinoCheck accepts exactly one of its own ID, a TMDB ID, or an IMDb ID. TrailerFl
 - Sends TMDB IDs directly as `tmdb_id`.
 - Translates TVDB IDs using TMDB's `/find/{id}?external_source=tvdb_id` endpoint, then sends the resulting TMDB ID to KinoCheck.
 - Uses the movie endpoint for movies and the show endpoint for series.
-- Checks any external IDs echoed in the KinoCheck response and rejects contradictions.
+- Checks any external IDs echoed in the KinoCheck entity and each individual video resource, rejecting contradictory IDs or media types.
 - Checks the returned resource type before selecting a video.
 
 No title-only search is used for KinoCheck matching. This avoids fuzzy title collisions and remakes being mistaken for the requested title.
