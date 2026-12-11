@@ -13,5 +13,7 @@ services:
         value: production
       - key: REQUEST_TIMEOUT_MS
         value: "6500"
+      - key: RESOLUTION_TIMEOUT_MS
+        value: "4800"
       - key: CACHE_TTL_SECONDS
         value: "21600"
