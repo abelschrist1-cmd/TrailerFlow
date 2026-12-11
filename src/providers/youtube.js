@@ -19,7 +19,7 @@ function looksLikeTrailer(item, targetTitle) {
   const title = normalize(item.snippet?.title || "");
   const channel = normalize(item.snippet?.channelTitle || "");
   const bad = /reaction|review|explained|ending explained|recap|amv|fan made|fanmade|gameplay|edit|tribute|parody/.test(title);
-  const trailerSignal = /trailer|teaser|official preview/.test(title);
+  const trailerSignal = /trailer|teaser|official preview|promotional video|\\bpv\\b/.test(title);
   const score = titleScore(item.snippet?.title || "", targetTitle);
   const officialSignal = /official|pictures|studios|animation|anime|networks|films|entertainment/.test(channel);
   return !bad && trailerSignal && score >= 0.55
@@ -72,7 +72,6 @@ export function createYouTubeProvider({
       videoEmbeddable: "true",
       videoSyndicated: "true",
       videoDefinition: "high",
-      videoDuration: "medium",
       relevanceLanguage: "en"
       // No regionCode is sent: search remains worldwide rather than
       // restricting results to the server's hosting country.
