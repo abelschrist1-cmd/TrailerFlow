@@ -78,7 +78,7 @@ const server = createServer(async (req, res) => {
   try { parsed = parseVideoId(encodedId); } catch { parsed = null; }
   if (!parsed) return sendJson(res, { streams: [] }, 60);
 
-  const sourceId = parsed.imdbId || `tmdb:${parsed.tmdbId || ""}` || `tvdb:${parsed.tvdbId || ""}`;
+  const sourceId = parsed.imdbId || (parsed.tmdbId ? `tmdb:${parsed.tmdbId}` : `tvdb:${parsed.tvdbId}`);
   const cacheKey = `${type}:${sourceId}:${parsed.season ?? ""}:${parsed.episode ?? ""}`;
   const cached = cache.get(cacheKey);
   if (cached) return sendJson(res, { streams: cached }, cached.some(item => item.url) ? 300 : config.cacheTtlSeconds);
