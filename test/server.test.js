@@ -81,6 +81,8 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     const response = await fetch(base + "/api/status");
     const status = await response.json();
     assert.equal(status.integration, "aiometadata-stream-v1");
+    assert.equal(status.providers.kinoCheck, true);
+    assert.equal(status.resolutionPolicy.fallback, "KinoCheck → TMDB");
     assert.equal(status.resolutionPolicy.imdbMinimumVerifiedHeight, 1080);
     assert.equal(status.resolutionPolicy.tmdbAllowsUnknownResolution, true);
     assert.equal(status.resolutionPolicy.tmdbRejectsExplicitSdAnd480pOrLower, true);
