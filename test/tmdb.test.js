@@ -42,7 +42,6 @@ test("TMDB ranks quality hints and official uploads without claiming verificatio
   assert.match(result[0].title,/2160p hint · resolution unverified/);
 });
 
-
 test("TMDB rejects confirmed 480p and SD playback but allows unknown-resolution fallback", async () => {
   const fetchImpl=async()=>({ok:true,json:async()=>({results:[
     {site:"YouTube",key:"abcdefghijk",type:"Trailer",name:"Official Trailer"},
@@ -89,4 +88,27 @@ test("TVDB IDs are mapped through TMDB and unknown-quality videos are accepted",
   assert.equal(calls.length,2);
   assert.equal(result[0].ytId,"abcdefghijk");
   assert.equal(result[0].qualityVerified,false);
+});
+
+test("season trailers rejected by inspection trigger a series-level fallback", async () => {
+  const calls=[];
+  const fetchImpl=async url=>{
+    const value=String(url);calls.push(value);
+    if(value.includes("/tv/1399/season/2/videos")) return {ok:true,json:async()=>({results:[
+      {site:"YouTube",key:"abcdefghijk",type:"Trailer",name:"Season 2 Official Trailer"}
+    ]})};
+    if(value.includes("/tv/1399/videos")) return {ok:true,json:async()=>({results:[
+      {site:"YouTube",key:"lmnopqrstuv",type:"Trailer",name:"Series Official Trailer"}
+    ]})};
+    throw new Error("unexpected URL "+value);
+  };
+  const provider=createTmdbProvider({
+    apiKey:"test-key",
+    fetchImpl,
+    inspectYoutube:async id=>id==="abcdefghijk" ? {available:true,height:480} : null
+  });
+  const result=await provider.resolve({tmdbId:"1399",type:"series",season:2});
+  assert.ok(calls.some(url=>url.includes("/tv/1399/season/2/videos")));
+  assert.ok(calls.some(url=>url.includes("/tv/1399/videos")));
+  assert.deepEqual(result.map(item=>item.ytId),["lmnopqrstuv"]);
 });
