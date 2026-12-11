@@ -17,7 +17,7 @@ const cache = new MemoryCache(config.cacheTtlSeconds);
 const providers = [
   createImdbProvider({ timeoutMs: 4000 }),
   createTmdbProvider({ apiKey: config.tmdbApiKey, timeoutMs: config.requestTimeoutMs }),
-  createYouTubeProvider({ apiKey: config.youtubeApiKey, tmdbApiKey: config.tmdbApiKey, timeoutMs: 4500 })
+  createYouTubeProvider({ apiKey: config.youtubeApiKey, tmdbApiKey: config.tmdbApiKey, timeoutMs: 4500, dailySearchLimit: config.youtubeDailySearchLimit })
 ];
 const youtubeProvider = providers.find(provider => provider.name === "YouTube Search");
 const searchWindows = new Map();
@@ -85,6 +85,7 @@ const server = createServer(async (req, res) => {
     ok: true,
     version: manifest.version,
     providers: { imdb: true, tmdb: Boolean(config.tmdbApiKey), youtube: Boolean(config.youtubeApiKey) },
+    youtubeQuota: youtubeProvider.getQuotaStatus(),
     integration: "aiometadata-stream-v1"
   }, 30);
   if (url.pathname === "/api/search") {
