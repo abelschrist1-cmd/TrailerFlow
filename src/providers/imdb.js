@@ -63,7 +63,7 @@ export function parseImdbGraphql(payload) {
   const videos = edges
     .slice(0, 8)
     .map(edge => parseVideoNode(edge?.node))
-    .filter(Boolean);
+    .filter(video => video && video.encodings.length);
   return videos.length ? { status: "found", video: videos[0], videos } : { status: "pending" };
 }
 
