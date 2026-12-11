@@ -27,14 +27,20 @@ export function createTmdbProvider({ apiKey, timeoutMs }) {
       const show = found.tv_results?.[0];
       if (movie) {
         const data = await tmdbFetch(`/movie/${movie.id}/videos`, apiKey, timeoutMs);
-        return rankVideos(data.results || []).map(v => ({
-          name: "TrailerFlow · TMDB",
-          title: `${v.type === "Trailer" ? "Trailer" : "Teaser"} · ${v.name || "YouTube"}`,
-          ytId: v.key,
-          source: "TMDB",
-          type: v.type,
-          official: Boolean(v.official)
-        }));
+        return rankVideos(data.results || []).map(v => (() => {
+          const height = Number(v.size) || 0;
+          const quality = height >= 2160 ? "4K" : height >= 1440 ? "1440p" : height >= 1080 ? "1080p" : height >= 720 ? "720p" : "quality unknown";
+          return {
+            name: "TrailerFlow · TMDB",
+            title: `${v.type === "Trailer" ? "Trailer" : "Teaser"} · ${quality} · ${v.name || "YouTube"}`,
+            ytId: v.key,
+            source: "TMDB",
+            type: v.type,
+            official: Boolean(v.official),
+            height,
+            fallback: height < 1080
+          };
+        })());
       }
       if (show) {
         const path = season === null
@@ -48,14 +54,20 @@ export function createTmdbProvider({ apiKey, timeoutMs }) {
           data = await tmdbFetch(`/tv/${show.id}/videos`, apiKey, timeoutMs);
           videos = rankVideos(data.results || []);
         }
-        return videos.map(v => ({
-          name: "TrailerFlow · TMDB",
-          title: `${v.type === "Trailer" ? "Trailer" : "Teaser"} · ${v.name || "YouTube"}`,
-          ytId: v.key,
-          source: "TMDB",
-          type: v.type,
-          official: Boolean(v.official)
-        }));
+        return videos.map(v => (() => {
+          const height = Number(v.size) || 0;
+          const quality = height >= 2160 ? "4K" : height >= 1440 ? "1440p" : height >= 1080 ? "1080p" : height >= 720 ? "720p" : "quality unknown";
+          return {
+            name: "TrailerFlow · TMDB",
+            title: `${v.type === "Trailer" ? "Trailer" : "Teaser"} · ${quality} · ${v.name || "YouTube"}`,
+            ytId: v.key,
+            source: "TMDB",
+            type: v.type,
+            official: Boolean(v.official),
+            height,
+            fallback: height < 1080
+          };
+        })());
       }
       return [];
     }
