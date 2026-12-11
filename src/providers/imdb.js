@@ -114,7 +114,7 @@ export function highestHlsHeight(manifest) {
   }
   return highest;
 }
-export function selectMp4(encodings, minimumHeight = 720) {
+export function selectMp4(encodings, minimumHeight = 1080) {
   return encodings.filter(item => item.mp4 && item.height >= minimumHeight)
     .sort((a, b) => b.height - a.height)[0] || null;
 }
@@ -197,9 +197,9 @@ async function requestHtml(fetchImpl, url, timeoutMs) {
 }
 
 export async function selectPlayback(video, fetchImpl) {
-  // 720p is the absolute floor. Never use SD, even if it is the only
-  // encoding IMDb exposes. HLS master playlists are inspected before choice.
-  const mp4 = selectMp4(video.encodings, 720);
+  // Strict verified-HD policy: only inspected 1080p+ renditions are eligible.
+  // HLS master playlists are inspected before choice.
+  const mp4 = selectMp4(video.encodings, 1080);
   if (mp4 && mp4.height >= 2160) return mp4;
 
   let best = mp4;
@@ -217,7 +217,7 @@ export async function selectPlayback(video, fetchImpl) {
         const manifest = await response.text();
         if (manifest.length > 256_000) continue;
         const height = highestHlsHeight(manifest);
-        if (height >= 720 && height > bestHeight) {
+        if (height >= 1080 && height > bestHeight) {
           best = { ...encoding, height };
           bestHeight = height;
         }
@@ -302,7 +302,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
 
       // If the GraphQL candidates did not produce any usable HD rendition,
       // re-check the public title page once; it can expose a different video set.
-      if (!usedTitlePage && !evaluated.some(item => item.selected && item.ttl >= 60 && item.selected.height >= 720)) {
+      if (!usedTitlePage && !evaluated.some(item => item.selected && item.ttl >= 60 && item.selected.height >= 1080)) {
         try {
           const pageResult = await lookupTitlePage(imdbId);
           usedTitlePage = true;
@@ -318,7 +318,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
 
       const unique = new Map();
       for (const item of evaluated) {
-        if (!item.selected || item.ttl < 60) continue;
+        if (!item.selected || item.ttl < 60 || item.selected.height < 1080) continue;
         const key = item.selected.url;
         const previous = unique.get(key);
         if (!previous || item.selected.height > previous.selected.height) unique.set(key, item);
@@ -331,17 +331,17 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
 
       return ranked.map(({ selected, ttl }) => {
         const height = selected.height || 0;
-        const label = height >= 2160 ? "4K" : height >= 1440 ? "1440p" : height >= 1080 ? "1080p" : height >= 720 ? "720p" : "SD";
+        const label = height >= 2160 ? "4K" : height >= 1440 ? "1440p" : height >= 1080 ? "1080p" : "SD";
         return {
           name: "TrailerFlow · IMDb",
           title: `IMDb · ${label}`,
           url: selected.url,
           source: "IMDb",
           height,
-          cacheTtlSeconds: Math.min(ttl, height < 1080 ? 300 : 1800),
+          cacheTtlSeconds: Math.min(ttl, 1800),
           // Verified 720p is retained only when no 1080p+ candidate wins.
           qualityVerified: true,
-          fallback: height < 1080
+          fallback: false
         };
       });
     }
