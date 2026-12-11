@@ -8,6 +8,18 @@ TrailerFlow is a standalone stream addon. It adds trailer playback options witho
 
 Early development. The Nuvio protocol foundation, IMDb resolver, and TMDB fallback are implemented with regression tests. IMDb discovery follows the publicly visible resolver flow in Nuvio Arc as closely as a server-side addon can. The underlying IMDb GraphQL endpoint is undocumented and is not an official public API, so compatibility cannot be guaranteed.
 
+## AIOMetadata integration
+
+TrailerFlow is designed to sit behind AIOMetadata's existing trailer-addon integration. AIOMetadata remains responsible for metadata, title identity, and passing trailer information into Nuvio; TrailerFlow only resolves and ranks trailer streams.
+
+- The manifest exposes the standard `stream` resource for movies and series and accepts IMDb IDs (`tt…`), matching AIOMetadata's IMDb-ID request flow.
+- The stream endpoint returns the standard `{ "streams": [...] }` response, with direct `url` entries for IMDb MP4/HLS and `ytId` entries for TMDB YouTube fallbacks.
+- No AIOMetadata fork, metadata-provider selection, catalog, or artwork configuration needs to be replaced.
+- AIOMetadata's documented default trailer-addon timeout is 6 seconds. TrailerFlow therefore has a separate 4.8-second resolution deadline, leaving time for network and response overhead. IMDb and TMDB are queried concurrently; a slow provider is abandoned while any completed provider results are retained.
+- If TrailerFlow has no usable candidate, AIOMetadata can continue using its metadata-provider trailer fallback.
+
+The AIOMetadata integration currently supplies an IMDb ID to the trailer addon; it does not send every metadata-provider ID as a bundle. TrailerFlow uses that IMDb ID to discover IMDb candidates and map the title through TMDB. Direct TMDB and TVDB IDs are also supported when another client calls TrailerFlow directly.
+
 ## Intelligent resolution engine
 
 TrailerFlow acts as the resolution and selection engine while AIOMetadata remains the metadata and integration layer.
@@ -57,6 +69,7 @@ Nuvio's protocol documents ytId, but a recent app issue reports that ytId-only s
 - IMDb GraphQL multi-video lookup (up to eight primary candidates) and public-page fallback.
 - MP4/HLS quality selection, global cross-provider ranking, and signed-URL-aware caching.
 - TMDB IMDb-ID mapping and YouTube fallback.
+- AIOMetadata-compatible stream response and bounded resolution deadline.
 - CORS, provider timeouts, in-memory cache, Dockerfile, and Node test suite.
 - No catalog or metadata resources; TrailerFlow does not compete with metadata addons.
 
@@ -88,7 +101,8 @@ Deploy the service to an HTTPS host, then add its manifest URL in Settings → C
 |---|---:|---|
 | PORT | 7000 | HTTP port |
 | TMDB_API_KEY | — | TMDB v3 API key |
-| REQUEST_TIMEOUT_MS | 6500 | TMDB provider timeout |
+| REQUEST_TIMEOUT_MS | 6500 | Per-request TMDB timeout |
+| RESOLUTION_TIMEOUT_MS | 4800 | Total per-provider deadline; kept below AIOMetadata's documented 6-second default |
 | CACHE_TTL_SECONDS | 21600 | Default successful-result cache duration |
 
 ## Research references
