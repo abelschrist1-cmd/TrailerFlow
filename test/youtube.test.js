@@ -28,3 +28,10 @@ test("non-OK playability status is distinguished from unknown resolution", () =>
     { available: false, height: 0, reason: "LOGIN_REQUIRED" }
   );
 });
+
+test("missing playability metadata is unknown rather than a false unavailable result", () => {
+  assert.deepEqual(
+    inspectPlayerResponse({ streamingData: { formats: [{ mimeType: "video/mp4", height: 1080 }] } }),
+    { available: null, height: 0, reason: "missing-playability-status" }
+  );
+});
