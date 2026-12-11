@@ -68,10 +68,10 @@ export function rankYouTubeSearchResults(videos, targetTitle, companies = [], li
     const author = video.author || video.owner || null;
     const channelName = typeof author === "string" ? author : author?.name || "";
     const score = titleScore(title, targetTitle);
-    const official = trustedChannel(author, companies);
+    const trust = trustedChannel(author, companies);
     const trailerSignal = TRAILER.test(title);
-    if (REJECT.test(title) || score < 0.75 || !trailerSignal || !official) return null;
-    return { video, score: score + 0.12, channelName, official };
+    if (REJECT.test(title) || score < 0.75 || !trailerSignal || !trust.trusted) return null;
+    return { video, score: score + 0.12, channelName, official: true, trustReason: trust.reason };
   }).filter(Boolean).sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
