@@ -10,19 +10,19 @@ function reportedHeight(format) {
 
 export function inspectPlayerResponse(payload) {
   const status = payload?.playabilityStatus?.status;
-  if (status !== "OK") return { verified: false, reason: status || "missing-playability-status" };
+  if (status !== "OK") return { available: false, height: 0, reason: status || "missing-playability-status" };
   const formats = [
     ...(Array.isArray(payload?.streamingData?.formats) ? payload.streamingData.formats : []),
     ...(Array.isArray(payload?.streamingData?.adaptiveFormats) ? payload.streamingData.adaptiveFormats : [])
   ];
   const heights = formats
-    .filter(format => String(format?.mimeType || "").toLowerCase().startsWith("video/") && Boolean(format?.url || format?.signatureCipher || format?.cipher))
+    .filter(format => String(format?.mimeType || "").toLowerCase().startsWith("video/"))
     .map(reportedHeight)
-    .filter(height => Number.isFinite(height) && height >= 1080);
+    .filter(height => Number.isFinite(height) && height > 0);
   const height = Math.max(0, ...heights);
-  return height >= 1080
-    ? { verified: true, height }
-    : { verified: false, height: 0, reason: "no-verified-1080p-rendition" };
+  return height > 0
+    ? { available: true, height }
+    : { available: false, height: 0, reason: "no-reported-video-resolution" };
 }
 
 export function createYoutubeVerifier({ fetchImpl = fetch, timeoutMs = 1600 } = {}) {
@@ -51,6 +51,6 @@ export function createYoutubeVerifier({ fetchImpl = fetch, timeoutMs = 1600 } = 
     if (!response.ok) throw new Error("YouTube player verification responded " + response.status);
     const payload = await response.json();
     const inspected = inspectPlayerResponse(payload);
-    return inspected.verified ? inspected : null;
+    return inspected.available ? inspected : null;
   };
 }
