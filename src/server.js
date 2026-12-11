@@ -85,7 +85,7 @@ const server = createServer(async (req, res) => {
     ok: true,
     version: manifest.version,
     providers: { imdb: true, tmdb: Boolean(config.tmdbApiKey), youtube: true },
-    youtubePolicy: { minimumHeight: 1080, requiresFormatVerification: true, uploadAgeLimit: null },
+    youtubePolicy: { preferredHeight: 1080, minimumHeight: 720, allow720pFallback: true, rejectsBelow720p: true, requiresFormatVerification: true, uploadAgeLimit: null },
     integration: "aiometadata-stream-v1"
   }, 30);
   if (url.pathname === "/api/search") {
@@ -100,7 +100,7 @@ const server = createServer(async (req, res) => {
       return sendJson(res, { results: found.map(item => ({
         title: item.videoTitle || item.title,
         channel: item.channel || "YouTube",
-        quality: "1080p+ rendition verified",
+        quality: item.height >= 1080 ? "1080p+ rendition verified" : "720p verified fallback",\n        height: item.height,
         ytId: item.ytId,
         url: `https://www.youtube.com/watch?v=${encodeURIComponent(item.ytId)}`
       })) }, 30);
