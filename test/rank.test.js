@@ -4,7 +4,7 @@ import { rankCandidates } from "../src/matching/rank.js";
 
 const verified = { qualityVerified: true };
 
-test("verified 1080p+ candidates outrank and suppress 720p fallbacks", () => {
+test("verified 1080p+ candidates pass; 720p is never eligible", () => {
   const ranked = rankCandidates([
     { url: "https://cdn.test/720.mp4", height: 720, ...verified, fallback: true },
     { ytId: "abcdefghijk", height: 1080, official: true, ...verified },
@@ -13,13 +13,13 @@ test("verified 1080p+ candidates outrank and suppress 720p fallbacks", () => {
   assert.deepEqual(ranked.map(item => item.height), [2160, 1080]);
 });
 
-test("verified 720p is returned only when no 1080p+ candidate exists", () => {
+test("verified 720p is rejected even when it is the only candidate", () => {
   const ranked = rankCandidates([
     { url: "https://cdn.test/720-a.mp4", height: 720, ...verified, fallback: true },
     { url: "https://cdn.test/720-b.mp4", height: 720, ...verified },
     { url: "https://cdn.test/1080.mp4", height: 1080, qualityVerified: false }
   ]);
-  assert.deepEqual(ranked.map(item => item.height), [720, 720]);
+  assert.deepEqual(ranked, []);
 });
 
 test("SD, unknown, invalid, and unverified quality are always rejected", () => {

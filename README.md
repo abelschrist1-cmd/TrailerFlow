@@ -1,21 +1,21 @@
 # TrailerFlow
 
-**Intelligent IMDb-first trailer playback for Nuvio, with ranked TMDB fallback.**
+**Intelligent IMDb-first trailer playback for Nuvio, with a flexible, smartly ranked TMDB fallback.**
 
 TrailerFlow is a standalone stream addon that works alongside AIOMetadata. AIOMetadata remains responsible for title metadata and integration; TrailerFlow resolves trailer playback.
 
 ## Provider priority
 
 1. **IMDb first.** Resolve primary IMDb videos and inspect actual playback encodings.
-2. **Verified HD only.** Prefer verified 1080p+ (1440p/4K included); accept verified 720p only when no 1080p+ rendition is available.
-3. **TMDB fallback.** If IMDb has no usable HD source, discard IMDb candidates and switch completely to TMDB.
+2. **IMDb strict quality gate.** Accept verified 1080p, 1440p or 4K only. Reject unknown, SD, 480p and 720p.
+3. **TMDB flexible fallback.** Allow unknown/unverified resolution; reject explicit SD/480p-or-lower labels and confirmed low-resolution playback when observable. Use available resolution hints for ranking, never as proof.
 4. **No source mixing.** A response contains IMDb only or TMDB only.
 
 There is no YouTube smart-search engine. TrailerFlow does not run broad YouTube searches or depend on the unofficial `youtubei.js` client.
 
 ## Intelligent TMDB selection
 
-TMDB does not verify the rendition YouTube will play. TrailerFlow therefore keeps every TMDB result labelled **resolution unverified** and never treats TMDB's numeric `size` field as actual playback resolution.
+TMDB's video list identifies candidate trailer IDs but does not establish playback quality. TrailerFlow intentionally allows unknown/unverified resolution from TMDB so useful official trailers are not discarded. A lightweight YouTube player inspection rejects confirmed 480p-or-lower playback when metadata is available, but inspection failure does not disqualify a candidate. Resolution hints help ranking only; they are never represented as verified playback quality.
 
 Candidates are scored in this order:
 1. Explicit resolution hints in the video name (4K, 1440p, 1080p, 720p); ranking hints only.
@@ -24,14 +24,14 @@ Candidates are scored in this order:
 4. Full Trailer entries over Teasers.
 5. Theatrical/final trailer wording and recency as tie-breakers.
 
-Unknown-quality trailers remain eligible. Entries explicitly labelled SD, 480p/480i, 360p/360i, 240p, or 144p are rejected. Obvious fan edits, AMVs, reactions, reviews, recaps, explanations, parodies, compilations, gameplay, featurettes, interviews, clips, and unrelated promo material are filtered. YouTube IDs are validated and duplicate IDs are collapsed to their strongest candidate. The native Nuvio/YouTube player chooses the actual available rendition.
+Unknown-quality trailers are allowed when they are otherwise relevant. Explicit SD, 480p/480i, 360p/360i, 240p, or 144p labels are rejected before playback. When YouTube player metadata is reachable, confirmed 480p-or-lower playback is also rejected; if resolution inspection is unavailable, the TMDB candidate remains eligible. Obvious fan edits, AMVs, reactions, reviews, recaps, explanations, parodies, compilations, gameplay, featurettes, interviews, clips, and unrelated promo material are filtered. YouTube IDs are validated and duplicate IDs are collapsed to their strongest candidate. The native Nuvio/YouTube player chooses the actual available rendition; TrailerFlow does not claim that TMDB resolution is verified.
 
 ## IMDb primary
 
 - Uses IMDb primary video metadata for the supplied IMDb title ID.
 - Inspects progressive MP4 encodings and HLS master playlists.
-- Accepts verified 1080p+ and verified 720p only.
-- Rejects SD/480p and unknown resolutions.
+- Accepts verified 1080p+ only.
+- Rejects 720p, SD/480p and unknown resolutions.
 - Falls back to TMDB if IMDb cannot provide an eligible playable rendition.
 
 ## Reliability and performance
@@ -46,7 +46,7 @@ Unknown-quality trailers remain eligible. Entries explicitly labelled SD, 480p/4
 
 - Standard `stream` resource for movies and series.
 - Accepts IMDb IDs (`tt…`), TMDB IDs (`tmdb:…`), and TVDB IDs (`tvdb:…`).
-- Returns `{ "streams": [...] }`, using direct `url` entries for IMDb and `ytId` entries for TMDB.
+- Returns `{ "streams": [...] }`, using direct `url` entries for verified-HD IMDb and `ytId` entries for flexible TMDB fallback.
 - No AIOMetadata fork, metadata-provider selection, catalog, or artwork configuration needs to change.
 
 ## Endpoints
@@ -82,7 +82,7 @@ Use the deployed manifest URL in AIOMetadata's trailer addon settings:
 | PORT | 7000 | HTTP port |
 | TMDB_API_KEY | — | TMDB API key for title ID mapping and fallback trailer entries |
 | REQUEST_TIMEOUT_MS | 6500 | Per-request provider timeout |
-| RESOLUTION_TIMEOUT_MS | 4800 | Total resolution budget |
+| RESOLUTION_TIMEOUT_MS | 4800 | Total resolution budget (kept below AIOMetadata's 6-second default) |
 | CACHE_TTL_SECONDS | 21600 | Default successful-result cache duration |
 | CACHE_MAX_ENTRIES | 1000 | Maximum in-memory cache entries before LRU eviction |
 

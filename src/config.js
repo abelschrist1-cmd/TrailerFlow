@@ -1,10 +1,20 @@
 import "dotenv/config";
 
-export const config = {
-  port: Number(process.env.PORT || 7000),
-  tmdbApiKey: process.env.TMDB_API_KEY || "",
-  requestTimeoutMs: Number(process.env.REQUEST_TIMEOUT_MS || 6500),
-  resolutionTimeoutMs: Number(process.env.RESOLUTION_TIMEOUT_MS || 4800),
-  cacheTtlSeconds: Number(process.env.CACHE_TTL_SECONDS || 21600),
-  cacheMaxEntries: Number(process.env.CACHE_MAX_ENTRIES || 1000)
-};
+function integerEnv(name, fallback, min, max) {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isSafeInteger(value) || value < min || value > max) {
+    throw new Error(name + " must be an integer between " + min + " and " + max);
+  }
+  return value;
+}
+
+export const config = Object.freeze({
+  port: integerEnv("PORT", 7000, 1, 65535),
+  tmdbApiKey: String(process.env.TMDB_API_KEY || "").trim(),
+  requestTimeoutMs: integerEnv("REQUEST_TIMEOUT_MS", 6500, 500, 15000),
+  resolutionTimeoutMs: integerEnv("RESOLUTION_TIMEOUT_MS", 4800, 500, 15000),
+  cacheTtlSeconds: integerEnv("CACHE_TTL_SECONDS", 21600, 60, 86400),
+  cacheMaxEntries: integerEnv("CACHE_MAX_ENTRIES", 1000, 50, 10000)
+});

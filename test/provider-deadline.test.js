@@ -35,3 +35,19 @@ test("uses the configured default when a provider has no own timeout", async () 
   );
   assert.deepEqual(result, ["TMDB result"]);
 });
+
+test("provider deadline aborts the upstream signal as well as rejecting", async () => {
+  let receivedSignal;
+  const provider = {
+    timeoutMs: 15,
+    resolve: ({ signal }) => {
+      receivedSignal = signal;
+      return new Promise(resolve => signal.addEventListener("abort", () => resolve("aborted"), { once: true }));
+    }
+  };
+  await assert.rejects(
+    resolveWithDeadline(provider, {}, { defaultTimeoutMs: 100, deadlineMs: 15 }),
+    /provider timeout after 15ms/
+  );
+  assert.equal(receivedSignal.aborted, true);
+});

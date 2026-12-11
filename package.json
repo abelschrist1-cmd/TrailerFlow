@@ -1,10 +1,12 @@
 {
   "name": "trailerflow",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "private": false,
-  "description": "Intelligent IMDb-first trailer playback with ranked TMDB fallback",
+  "description": "Intelligent IMDb-first trailer playback with verified 1080p+ trailer playback",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20.3"
+  },
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",

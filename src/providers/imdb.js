@@ -114,7 +114,7 @@ export function highestHlsHeight(manifest) {
   }
   return highest;
 }
-export function selectMp4(encodings, minimumHeight = 720) {
+export function selectMp4(encodings, minimumHeight = 1080) {
   return encodings.filter(item => item.mp4 && item.height >= minimumHeight)
     .sort((a, b) => b.height - a.height)[0] || null;
 }
@@ -162,10 +162,12 @@ function createBackoff(now = Date.now) {
   };
 }
 
-async function requestJson(fetchImpl, url, options, timeoutMs) {
+async function requestJson(fetchImpl, url, options, timeoutMs, externalSignal) {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
   const response = await fetchImpl(url, {
     ...options,
-    signal: AbortSignal.timeout(timeoutMs)
+    signal
   });
   if (response.status === 401 || response.status === 403 || response.status === 429) {
     const error = new Error(`IMDb refused request (${response.status})`);
@@ -176,14 +178,16 @@ async function requestJson(fetchImpl, url, options, timeoutMs) {
   return response.json();
 }
 
-async function requestHtml(fetchImpl, url, timeoutMs) {
+async function requestHtml(fetchImpl, url, timeoutMs, externalSignal) {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
   const response = await fetchImpl(url, {
     headers: {
       "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36",
       "referer": "https://www.imdb.com/"
     },
     redirect: "follow",
-    signal: AbortSignal.timeout(timeoutMs)
+    signal
   });
   if (response.status === 401 || response.status === 403 || response.status === 429) {
     const error = new Error(`IMDb title page refused request (${response.status})`);
@@ -196,10 +200,10 @@ async function requestHtml(fetchImpl, url, timeoutMs) {
   return html;
 }
 
-export async function selectPlayback(video, fetchImpl) {
-  // 720p is the absolute floor. Never use SD, even if it is the only
-  // encoding IMDb exposes. HLS master playlists are inspected before choice.
-  const mp4 = selectMp4(video.encodings, 720);
+export async function selectPlayback(video, fetchImpl, externalSignal) {
+  // Strict verified-HD policy: only inspected 1080p+ renditions are eligible.
+  // HLS master playlists are inspected before choice.
+  const mp4 = selectMp4(video.encodings, 1080);
   if (mp4 && mp4.height >= 2160) return mp4;
 
   let best = mp4;
@@ -208,16 +212,17 @@ export async function selectPlayback(video, fetchImpl) {
     array.findIndex(other => other.url === item.url) === index
   ).slice(0, 2);
   const controller = new AbortController();
+  const hlsSignal = externalSignal ? AbortSignal.any([externalSignal, controller.signal]) : controller.signal;
   const timer = setTimeout(() => controller.abort(), 2000);
   try {
     for (const encoding of hls) {
       try {
-        const response = await fetchImpl(encoding.url, { signal: controller.signal });
+        const response = await fetchImpl(encoding.url, { signal: hlsSignal });
         if (!response.ok) continue;
         const manifest = await response.text();
         if (manifest.length > 256_000) continue;
         const height = highestHlsHeight(manifest);
-        if (height >= 720 && height > bestHeight) {
+        if (height >= 1080 && height > bestHeight) {
           best = { ...encoding, height };
           bestHeight = height;
         }
@@ -234,7 +239,7 @@ export async function selectPlayback(video, fetchImpl) {
 export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = Date.now } = {}) {
   const backoff = createBackoff(now);
 
-  async function lookupApi(imdbId) {
+  async function lookupApi(imdbId, signal) {
     const payload = await requestJson(fetchImpl, ENDPOINT, {
       method: "POST",
       headers: {
@@ -246,15 +251,17 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
     return parseImdbGraphql(payload);
   }
 
-  async function lookupTitlePage(imdbId) {
-    const html = await requestHtml(fetchImpl, `https://www.imdb.com/title/${imdbId}/`, TITLE_PAGE_BUDGET_MS);
+  async function lookupTitlePage(imdbId, signal) {
+    const pageTimeoutMs = Math.max(250, Math.min(timeoutMs, TITLE_PAGE_BUDGET_MS));
+    const videoTimeoutMs = Math.max(250, Math.min(timeoutMs, VIDEO_PAGE_BUDGET_MS));
+    const html = await requestHtml(fetchImpl, `https://www.imdb.com/title/${imdbId}/`, pageTimeoutMs, signal);
     const result = parseImdbTitlePage(html, imdbId);
     if (result.status !== "found") return result;
     if ((result.videos || [result.video]).some(video => video.encodings.length)) return result;
 
     // If IMDb exposes video IDs without inline encodings, inspect the first
     // candidate's public video page rather than discarding the whole title.
-    const videoHtml = await requestHtml(fetchImpl, `https://www.imdb.com/video/${result.video.id}/`, VIDEO_PAGE_BUDGET_MS);
+    const videoHtml = await requestHtml(fetchImpl, `https://www.imdb.com/video/${result.video.id}/`, videoTimeoutMs, signal);
     const videoPage = parseImdbVideoPage(videoHtml, result.video.id);
     return videoPage.status === "found"
       ? { ...videoPage, videos: [videoPage.video] }
@@ -264,27 +271,35 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
   return {
     name: "IMDb",
     timeoutMs: Math.min(timeoutMs + 400, 3000),
-    async resolve({ imdbId }) {
+    async resolve({ imdbId, signal }) {
       if (!/^tt\d+$/.test(imdbId)) return [];
       let result = { status: "pending" };
 
       // Query IMDb once for several primary videos instead of assuming its first
       // result is the best trailer. The public-page fallback remains available.
-      if (backoff.allowed()) {
-        try {
-          result = await lookupApi(imdbId);
-          if (result.refused) backoff.refused();
-          else if (result.status === "missing" || result.status === "found") backoff.succeeded();
-        } catch (error) {
-          if (error.refused) backoff.refused();
-          else backoff.failed();
+      const apiAllowed = backoff.allowed();
+      if (!apiAllowed) return [];
+      try {
+        result = await lookupApi(imdbId, signal);
+        if (result.refused) backoff.refused();
+        else if (result.status === "missing" || result.status === "found") backoff.succeeded();
+      } catch (error) {
+        if (error.refused) {
+          backoff.refused();
+          result = { status: "pending", refused: true };
+        } else {
+          backoff.failed();
         }
       }
+
+      // A refusal is a signal to stop probing IMDb, not to immediately retry
+      // through its HTML endpoint. During backoff we let TMDB take over.
+      if (result.refused) return [];
 
       let usedTitlePage = false;
       if (result.status === "pending") {
         try {
-          result = await lookupTitlePage(imdbId);
+          result = await lookupTitlePage(imdbId, signal);
           usedTitlePage = true;
         } catch {
           return [];
@@ -294,7 +309,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
 
       const candidates = result.videos || (result.video ? [result.video] : []);
       const evaluate = async (video) => {
-        let selected = await selectPlayback(video, fetchImpl);
+        let selected = await selectPlayback(video, fetchImpl, signal);
         let ttl = selected ? cacheLifetimeForUrl(selected.url, now(), 1800) : 0;
         return { video, selected, ttl };
       };
@@ -302,9 +317,9 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
 
       // If the GraphQL candidates did not produce any usable HD rendition,
       // re-check the public title page once; it can expose a different video set.
-      if (!usedTitlePage && !evaluated.some(item => item.selected && item.ttl >= 60 && item.selected.height >= 720)) {
+      if (!usedTitlePage && !evaluated.some(item => item.selected && item.ttl >= 60 && item.selected.height >= 1080)) {
         try {
-          const pageResult = await lookupTitlePage(imdbId);
+          const pageResult = await lookupTitlePage(imdbId, signal);
           usedTitlePage = true;
           if (pageResult.status === "found") {
             const pageCandidates = pageResult.videos || (pageResult.video ? [pageResult.video] : []);
@@ -318,7 +333,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
 
       const unique = new Map();
       for (const item of evaluated) {
-        if (!item.selected || item.ttl < 60) continue;
+        if (!item.selected || item.ttl < 60 || item.selected.height < 1080) continue;
         const key = item.selected.url;
         const previous = unique.get(key);
         if (!previous || item.selected.height > previous.selected.height) unique.set(key, item);
@@ -331,17 +346,17 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
 
       return ranked.map(({ selected, ttl }) => {
         const height = selected.height || 0;
-        const label = height >= 2160 ? "4K" : height >= 1440 ? "1440p" : height >= 1080 ? "1080p" : height >= 720 ? "720p" : "SD";
+        const label = height >= 2160 ? "4K" : height >= 1440 ? "1440p" : height >= 1080 ? "1080p" : "SD";
         return {
           name: "TrailerFlow · IMDb",
           title: `IMDb · ${label}`,
           url: selected.url,
           source: "IMDb",
           height,
-          cacheTtlSeconds: Math.min(ttl, height < 1080 ? 300 : 1800),
-          // Verified 720p is retained only when no 1080p+ candidate wins.
+          cacheTtlSeconds: Math.min(ttl, 1800),
+          // Every returned rendition independently verifies at least 1080p.
           qualityVerified: true,
-          fallback: height < 1080
+          fallback: false
         };
       });
     }
