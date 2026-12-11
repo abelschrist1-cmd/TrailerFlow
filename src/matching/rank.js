@@ -7,7 +7,7 @@ export function rankCandidates(candidates, limit = 4) {
   const unique = [];
   for (const candidate of candidates || []) {
     if (!candidate || (!candidate.url && !candidate.ytId)) continue;
-    if (candidate.fallback === true || Number(candidate.height) < 1080) continue;
+    if (candidate.fallback === true || !(Number(candidate.height) >= 1080)) continue;
     const duplicate = unique.some(existing =>
       (candidate.url && existing.url === candidate.url) ||
       (candidate.ytId && existing.ytId === candidate.ytId)
