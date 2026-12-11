@@ -45,17 +45,21 @@ export async function resolveTrailer({
     })), 4);
 
     if (imdbPool.length) {
-      return imdbPool.map(item => ({
-        name: item.name,
-        title: item.title,
-        ...(item.url ? { url: item.url } : {}),
-        ...(item.ytId ? { ytId: item.ytId } : {})
-      }));
+      return {
+        source: "IMDb",
+        cacheTtlSeconds: Math.min(...imdbPool.map(item => Number(item.cacheTtlSeconds) || 300)),
+        streams: imdbPool.map(item => ({
+          name: item.name,
+          title: item.title,
+          ...(item.url ? { url: item.url } : {}),
+          ...(item.ytId ? { ytId: item.ytId } : {})
+        }))
+      };
     }
   }
 
   const remainingMs = deadlineMs - (now() - startedAt);
-  if (remainingMs <= 0) return [];
+  if (remainingMs <= 0) return { source: null, cacheTtlSeconds: 300, streams: [] };
 
   try {
     const tmdbResults = await resolveWithDeadline(
@@ -67,7 +71,7 @@ export async function resolveTrailer({
     // TMDB is intentionally permissive: its own video list is the identity
     // association. Channel trust and exact YouTube resolution are not required.
     // The TMDB adapter still filters obvious fan edits and unrelated content.
-    return (tmdbResults || [])
+    const streams = (tmdbResults || [])
       .filter(item => item && (item.ytId || item.url))
       .slice(0, 4)
       .map(item => ({
@@ -76,8 +80,9 @@ export async function resolveTrailer({
         ...(item.url ? { url: item.url } : {}),
         ...(item.ytId ? { ytId: item.ytId } : {})
       }));
+    return { source: streams.length ? "TMDB" : null, cacheTtlSeconds: 1800, streams };
   } catch (error) {
     console.warn("[TMDB fallback] " + error.message);
-    return [];
+    return { source: null, cacheTtlSeconds: 300, streams: [] };
   }
 }
