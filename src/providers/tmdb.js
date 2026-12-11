@@ -147,9 +147,9 @@ export function createTmdbProvider({
           try {
             const seasonData = await tmdbFetch(
               "/tv/" + encodeURIComponent(show.id) + "/season/" + encodeURIComponent(season) + "/videos",
-              key, this.timeoutMs, fetchImpl
+              key, Math.min(this.timeoutMs, requestBudgetMs || this.timeoutMs), fetchImpl, signal
             );
-            const seasonStreams = await toStreams(seasonData.results, inspectYoutube);
+            const seasonStreams = await toStreams(seasonData.results, inspectYoutube, signal);
             if (seasonStreams.length) return seasonStreams;
           } catch {
             // Season metadata can be incomplete or the requested season may not
@@ -159,7 +159,10 @@ export function createTmdbProvider({
 
         // Retry series-level videos when season videos are absent, rejected by
         // quality inspection, or the season endpoint itself is unavailable.
-        const seriesData = await tmdbFetch("/tv/" + encodeURIComponent(show.id) + "/videos", key, this.timeoutMs, fetchImpl);
+        const seriesData = await tmdbFetch(
+          "/tv/" + encodeURIComponent(show.id) + "/videos",
+          key, Math.min(this.timeoutMs, requestBudgetMs || this.timeoutMs), fetchImpl, signal
+        );
         return toStreams(seriesData.results, inspectYoutube, signal);
       }
       return [];
