@@ -78,7 +78,8 @@ Nuvio's protocol documents ytId, but a recent app issue reports that ytId-only s
 - Movie and series IMDb, TMDB, and TVDB identifiers, including encoded episode IDs (ID:season:episode).
 - IMDb GraphQL multi-video lookup (up to eight primary candidates) and public-page fallback.
 - MP4/HLS quality selection, global cross-provider ranking, and signed-URL-aware caching.
-- TMDB IMDb-ID mapping and YouTube fallback.\n- Global YouTube search provider and responsive Control Center with secret-safe provider diagnostics.
+- TMDB IMDb-ID mapping and YouTube fallback.
+- Global YouTube search provider and responsive Control Center with secret-safe provider diagnostics.
 - AIOMetadata-compatible stream response and bounded resolution deadline.
 - CORS, provider timeouts, in-memory cache, Dockerfile, and Node test suite.
 - No catalog or metadata resources; TrailerFlow does not compete with metadata addons.
@@ -86,7 +87,8 @@ Nuvio's protocol documents ytId, but a recent app issue reports that ytId-only s
 ## Requirements
 
 - Node.js 20+
-- TMDB API key (required for ID-to-title mapping and TMDB fallback)\n- YouTube Data API v3 key (optional; enables global title-based search)
+- TMDB API key (required for ID-to-title mapping and TMDB fallback)
+- YouTube Data API v3 key (optional; enables global title-based search)
 
 ## Run locally
 
@@ -110,7 +112,8 @@ Deploy the service to an HTTPS host, then add its manifest URL in Settings → C
 | Variable | Default | Description |
 |---|---:|---|
 | PORT | 7000 | HTTP port |
-| TMDB_API_KEY | — | TMDB v3 API key |\n| YOUTUBE_API_KEY | — | YouTube Data API v3 key for global title search |
+| TMDB_API_KEY | — | TMDB v3 API key |
+| YOUTUBE_API_KEY | — | YouTube Data API v3 key for global title search |
 | YOUTUBE_DAILY_SEARCH_LIMIT | 80 | Per-instance daily search.list budget (keeps default Google quota safe) |
 | REQUEST_TIMEOUT_MS | 6500 | Per-request TMDB timeout |
 | RESOLUTION_TIMEOUT_MS | 4800 | Total per-provider deadline; kept below AIOMetadata's documented 6-second default |
