@@ -32,7 +32,7 @@ These checks are deliberately conservative. Some genuine trailers may be omitted
 
 ## Important playback limitation
 
-A verified 1080p rendition means YouTube exposes a 1080p-or-higher format for that video. TrailerFlow currently returns the YouTube video ID using Nuvio's standard `ytId` stream field. **The final YouTube player may still adapt to a lower rendition** because of device capability, network conditions, or player policy. TrailerFlow can strictly filter the candidates it returns, but it cannot force Nuvio's embedded YouTube player to lock at 1080p through the `ytId` field alone.
+A verified rendition means YouTube exposes an actual video format at the selected resolution for that video. TrailerFlow currently returns the YouTube video ID using Nuvio's standard `ytId` stream field. **The final YouTube player may still adapt to a lower rendition** because of device capability, network conditions, or player policy. TrailerFlow can strictly filter the candidates it returns, but it cannot force Nuvio's embedded YouTube player to lock to the highest verified quality through the `ytId` field alone.
 
 For a hard playback lock, Nuvio would need to support a direct adaptive stream/manifest path and TrailerFlow would need to supply a compatible manifest or direct stream. That is a separate player-compatibility step, not something the addon can truthfully guarantee with a video ID.
 
@@ -51,23 +51,23 @@ For a hard playback lock, Nuvio would need to support a direct adaptive stream/m
 - Queries multiple primary video candidates.
 - Inspects progressive MP4 encodings and HLS master playlists.
 - Retains the HLS master URL when it offers the best verified resolution.
-- Rejects all candidates below 1080p at the final selector.
+- Accepts verified 1080p+ first; verified 720p is the fallback tier.\n- Never selects SD or unverified formats.
 
 IMDb's GraphQL endpoint is undocumented and may change or refuse server-side requests. If IMDb cannot be inspected, the other provider may still return a verified YouTube candidate.
 
 ### TMDB
 - Maps IMDb and TVDB IDs through TMDB's external-ID Find endpoint.
 - Supports direct TMDB IDs.
-- TMDB YouTube records are not treated as verified playback quality. Their reported `size` value is not a live rendition check, so they are excluded from the strict 1080p stream pool unless a separate provider independently verifies the same video.
+- TMDB YouTube records are not treated as verified playback quality. Their reported `size` value is not a live rendition check, so they are excluded from the eligible stream pool unless a separate provider independently verifies the same video.
 
 ### YouTube
 - Uses `youtubei.js` (MIT-licensed, unofficial YouTube client).
 - No Google API key or Google search quota required.
 - Checks actual `formats` and `adaptive_formats` metadata.
-- Requires at least one video format at 1080p or higher.
+- Prefers 1080p+ and permits verified 720p only as a fallback.\n- Rejects SD, unknown, and uninspectable formats.
 - Returns up to three top verified candidates.
 
-The unofficial YouTube client depends on YouTube's internal interfaces. Those interfaces can change, and server IPs may occasionally be challenged or blocked. If the engine cannot inspect a candidate, it rejects it rather than guessing its quality.
+The unofficial YouTube client depends on YouTube's internal interfaces. Those interfaces can change, and server IPs may occasionally be challenged or blocked. If the engine cannot inspect a candidate, diagnostics record the failure and the candidate is rejected rather than guessing its quality.
 
 ## Control Center
 
