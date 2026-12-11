@@ -62,7 +62,7 @@ export async function resolveTrailer({
         };
       }
     } catch (error) {
-      // A missing, inaccessible, or too-slow IMDb result triggers TMDB fallback.
+      // A missing, inaccessible, or too-slow IMDb result triggers KinoCheck, then TMDB if needed.
       console.warn("[IMDb] " + safeMessage(error));
     }
   }
