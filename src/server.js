@@ -62,7 +62,10 @@ const server = createServer(async (req, res) => {
       fallback: "TMDB",
       imdbPreferredHeight: 1080,
       imdbMinimumHeight: 720,
+      imdbRejectsUnknownAndSd: true,
       tmdbRequiresVerifiedResolution: false,
+      tmdbAllowsUnknownResolution: true,
+      tmdbRejectsExplicitBelow720Labels: true,
       youtubeSmartSearch: false
     },
     integration: "aiometadata-stream-v1"
