@@ -16,7 +16,7 @@ function titleScore(title, target) {
   return tokens.filter(token => candidateTokens.has(token)).length / tokens.length;
 }
 
-const REJECT = /reaction|review|explained|ending|recap|amv|fan.?made|gameplay|tribute|parody|compilation|edit|concept trailer|honest trailer|breakdown|analysis|scene pack|tribute/i;
+const REJECT = /reaction|review|explained|ending|recap|amv|fan.?made|gameplay|tribute|parody|compilation|\\bedit(?:ed|s)?\\b|concept trailer|honest trailer|breakdown|analysis|scene pack/i;
 const TRAILER = /\bofficial\b.{0,32}\btrailer\b|\btrailer\b.{0,32}\bofficial\b|\bofficial trailer\b/i;
 const SEARCH_LIMIT = 12;
 const RESULT_LIMIT = 3;
@@ -38,7 +38,7 @@ function trustedChannel(author, companies = []) {
   if (/\bofficial\b/.test(channel)) return true;
   return companies.some(name => {
     const company = normalize(name);
-    return company.length >= 4 && (channel.includes(company) || company.includes(channel));
+    return company.length >= 4 && channel.includes(company);
   });
 }
 
