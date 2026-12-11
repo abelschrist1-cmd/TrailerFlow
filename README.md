@@ -1,6 +1,6 @@
 # TrailerFlow
 
-**Strict 1080p+ original-trailer discovery for Nuvio.**
+**Verified 1080p-preferred original-trailer discovery for Nuvio, with a strict 720p fallback floor.**
 
 TrailerFlow is a standalone stream addon that works alongside AIOMetadata. AIOMetadata remains responsible for title metadata and integration; TrailerFlow discovers and ranks trailer playback sources.
 
@@ -8,11 +8,11 @@ TrailerFlow is a standalone stream addon that works alongside AIOMetadata. AIOMe
 
 TrailerFlow now applies a hard minimum:
 
-- A candidate must expose an actual video rendition at **1080p or higher**.
-- 1440p and 4K qualify.
-- 720p, SD, unknown resolution, and provider-reported-only resolution are rejected.
-- If no candidate passes, TrailerFlow returns an empty stream list. It does not silently fall back to lower quality.
-- **There is no upload-age cutoff.** A genuine original trailer uploaded many years ago remains eligible if its actual formats include 1080p or higher.
+- **Preferred:** a candidate must expose an actual video rendition at **1080p or higher**. 1440p and 4K qualify.
+- **Fallback:** verified 720p is allowed only when the complete eligible candidate pool contains no 1080p+ candidate.
+- **Never allowed:** below 720p, SD, unknown resolution, audio-only formats, and provider-reported-only quality.
+- Every accepted candidate must pass live format inspection; a missing or inaccessible format response is not treated as proof of quality.
+- **There is no upload-age cutoff.** A genuine original trailer uploaded many years ago remains eligible if its actual formats meet the quality policy.
 
 IMDb playback URLs are inspected from their MP4 encodings and HLS master playlists. YouTube discovery uses the open-source `youtubei.js` client to inspect the candidate's actual playback format metadata. The YouTube Data API's generic HD flag and TMDB's reported video size are not accepted as proof of 1080p.
 
@@ -24,11 +24,11 @@ The YouTube discovery engine:
 2. Searches globally for the title and official-trailer intent, without restricting results to a region.
 3. Requires a strong title match, official-trailer wording, and credible official-channel evidence (verified channel metadata, an official channel name, or a matching production company/network).
 4. Rejects reactions, reviews, ending explanations, recaps, AMVs, fan-made videos, gameplay, parody, compilations, and unrelated edits.
-5. Inspects the actual video formats and only keeps candidates with a video rendition at least 1080 pixels high.
+5. Inspects the actual video formats and keeps only verified 1080p+ renditions, using verified 720p only when no 1080p+ result exists.
 
 Search and format inspection are performed on the server. No Google YouTube API key or daily Google search quota is required. TMDB API access is still required for resolving addon IDs and matching studio/network names.
 
-These checks are deliberately conservative. Some genuine trailers may be omitted if YouTube does not expose enough channel or format metadata to verify them. That is preferable to returning a dubious or low-resolution match.
+These checks are deliberately conservative. Some genuine trailers may be omitted if YouTube does not expose enough channel or format metadata to verify them. That is preferable to returning a dubious, SD, or unverified match.
 
 ## Important playback limitation
 
@@ -74,7 +74,7 @@ The unofficial YouTube client depends on YouTube's internal interfaces. Those in
 The root route `/` serves a responsive Control Center with provider health, a manual title-search test, setup guidance, and the AIOMetadata manifest URL.
 
 - `/api/status` exposes provider availability and the strict quality policy without exposing secrets.
-- `/api/search?title=...` is a diagnostic title search and is not required for AIOMetadata playback.
+- `/api/search?title=...&year=...&type=movie|series` is a diagnostic title search and is not required for AIOMetadata playback. It returns stage-by-stage counters, search errors, and the selected quality tier alongside results.
 - Manual search is rate-limited.
 
 ## Requirements
