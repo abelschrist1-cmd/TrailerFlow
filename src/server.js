@@ -59,19 +59,18 @@ const server = createServer(async (req, res) => {
     resolutionPolicy: {
       primary: "IMDb",
       fallback: "TMDB",
-      minimumVerifiedHeight: 1080,
-      imdbMinimumHeight: 1080,
+      imdbMinimumVerifiedHeight: 1080,
       imdbRejectsUnknownAndSd: true,
-      tmdbRequiresVerifiedResolution: true,
-      tmdbAllowsUnknownResolution: false,
-      tmdbRejectsExplicitBelow1080Labels: true,
-      youtubePlaybackVerification: true,
+      tmdbRequiresVerifiedResolution: false,
+      tmdbAllowsUnknownResolution: true,
+      tmdbRejectsExplicitSdAnd480pOrLower: true,
+      youtubePlaybackVerification: false,
       tmdbSmartRanking: true,
       youtubeSmartSearch: false
     },
     performance: { cache: cache.getStats(), inFlightResolutions: singleFlight.size },
     integration: "aiometadata-stream-v1",
-    qualityPolicy: "strict-verified-1080p-minimum"
+    qualityPolicy: "provider-specific-imdb-strict-tmdb-flexible"
   }, 30);
 
   const parts = url.pathname.split("/");
