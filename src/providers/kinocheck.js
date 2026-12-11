@@ -116,7 +116,7 @@ export function createKinoCheckProvider({
         // KinoCheck states its catalog has a 1080p minimum. Reject only a
         // positively observed SD/480p-or-lower rendition; inspection outages
         // remain eligible but are clearly labelled as unverified.
-        return !result || result.available !== true || Number(result.height) > 480;
+        return !result || result.available !== true || Number(result.height) >= 720;
       }).sort((a, b) => score(b, byId.get(b.youtube_video_id)) - score(a, byId.get(a.youtube_video_id)));
 
       return eligible.slice(0, 4).map(video => {
