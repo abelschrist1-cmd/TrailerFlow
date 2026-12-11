@@ -11,7 +11,7 @@ const imdbStream = {
   cacheTtlSeconds: 900
 };
 
-test("a usable IMDb trailer wins and TMDB is never queried", async () => {
+test("a verified 1080p IMDb trailer wins and TMDB is never queried", async () => {
   let tmdbCalls = 0;
   const result = await resolveTrailer({
     parsed: { imdbId: "tt1234567", tmdbId: null, tvdbId: null, season: null, episode: null },
@@ -26,7 +26,7 @@ test("a usable IMDb trailer wins and TMDB is never queried", async () => {
   assert.equal(tmdbCalls, 0);
 });
 
-test("TMDB takes over completely when IMDb has no usable 1080p or 720p rendition", async () => {
+test("TMDB takes over only when it independently verifies a 1080p+ YouTube rendition", async () => {
   let tmdbCalls = 0;
   const result = await resolveTrailer({
     parsed: { imdbId: "tt1234567", tmdbId: null, tvdbId: null, season: null, episode: null },
@@ -40,11 +40,11 @@ test("TMDB takes over completely when IMDb has no usable 1080p or 720p rendition
         tmdbCalls++;
         return [{
           name: "TrailerFlow · TMDB",
-          title: "Trailer · resolution unverified · Official upload",
+          title: "Trailer · 1080p verified · Official upload",
           ytId: "tmdbfallback1",
-          height: 0,
+          height: 1080,
           official: false,
-          qualityVerified: false
+          qualityVerified: true
         }];
       }
     }
