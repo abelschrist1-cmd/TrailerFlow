@@ -101,6 +101,8 @@ export function createYouTubeProvider({
       return {
         name: "TrailerFlow · YouTube Search",
         title: `YouTube · ${label} · ${detail?.snippet?.title || item.snippet?.title || "Trailer"}`,
+        videoTitle: detail?.snippet?.title || item.snippet?.title || "Trailer",
+        channel: detail?.snippet?.channelTitle || item.snippet?.channelTitle || "YouTube",
         ytId: id,
         source: "YouTube Search",
         type: "Trailer",
