@@ -60,31 +60,29 @@ async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch) {
   if (!response.ok) throw new Error("TMDB responded " + response.status);
   return response.json();
 }
-function toStreams(videos, verifiedById = new Map()) {
-  return rankVideos(videos).filter(video => (verifiedById.get(video.key)?.height || 0) >= 1080).map(video => ({
-    name: "TrailerFlow · TMDB",
-    title: video.type + " · " + verifiedById.get(video.key).height + "p verified · " + (video.name || "YouTube trailer"),
-    ytId: video.key,
-    source: "TMDB",
-    type: video.type,
-    official: Boolean(video.official),
-    height: verifiedById.get(video.key).height,
-    fallback: true,
-    qualityVerified: true
-  }));
+function toStreams(videos) {
+  return rankVideos(videos).map(video => {
+    const hint = resolutionHint(video);
+    return {
+      name: "TrailerFlow · TMDB",
+      title: video.type + " · " +
+        (hint >= 1080 ? hint + "p hint · resolution unverified · " :
+          hint === 720 ? "HD hint · resolution unverified · " :
+            "resolution unverified · ") +
+        (video.name || "YouTube trailer"),
+      ytId: video.key,
+      source: "TMDB",
+      type: video.type,
+      official: Boolean(video.official),
+      height: hint,
+      fallback: true,
+      qualityVerified: false,
+      resolutionVerified: false
+    };
+  });
 }
-export function createTmdbProvider({ apiKey, timeoutMs = 4500, fetchImpl = fetch, verifyYoutube = async () => null }) {
-  async function verifyAndConvert(videos) {
-    const candidates = rankVideos(videos).slice(0, 5);
-    const checks = await Promise.all(candidates.map(async video => {
-      try {
-        const verified = await verifyYoutube(video.key);
-        if (!verified || verified.verified !== true || Number(verified.height) < 1080) return null;
-        return [video.key, { height: Number(verified.height) }];
-      } catch { return null; }
-    }));
-    return toStreams(candidates, new Map(checks.filter(Boolean)));
-  }
+export function createTmdbProvider({ apiKey, timeoutMs = 4500, fetchImpl = fetch }) {
+
   return {
     name: "TMDB",
     timeoutMs,
@@ -107,7 +105,7 @@ export function createTmdbProvider({ apiKey, timeoutMs = 4500, fetchImpl = fetch
       }
       if (movie) {
         const data = await tmdbFetch("/movie/" + movie.id + "/videos", apiKey, timeoutMs, fetchImpl);
-        return await verifyAndConvert(data.results);
+        return toStreams(data.results);
       }
       if (show) {
         const path = season === null
@@ -119,7 +117,7 @@ export function createTmdbProvider({ apiKey, timeoutMs = 4500, fetchImpl = fetch
           data = await tmdbFetch("/tv/" + show.id + "/videos", apiKey, timeoutMs, fetchImpl);
           videos = rankVideos(data.results || []);
         }
-        return await verifyAndConvert(videos);
+        return toStreams(videos);
       }
       return [];
     }
