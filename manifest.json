@@ -1,29 +1,15 @@
 {
   "id": "com.trailerflow.nuvio",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "name": "TrailerFlow",
-  "description": "IMDb-first trailer playback with smart TMDB fallback.",
-  "types": [
-    "movie",
-    "series"
-  ],
-  "idPrefixes": [
-    "tt",
-    "tmdb:",
-    "tvdb:"
-  ],
+  "description": "Intelligent IMDb-first trailer playback with ranked TMDB fallback.",
+  "types": ["movie", "series"],
+  "idPrefixes": ["tt", "tmdb:", "tvdb:"],
   "resources": [
     {
       "name": "stream",
-      "types": [
-        "movie",
-        "series"
-      ],
-      "idPrefixes": [
-        "tt",
-        "tmdb:",
-        "tvdb:"
-      ]
+      "types": ["movie", "series"],
+      "idPrefixes": ["tt", "tmdb:", "tvdb:"]
     }
   ],
   "catalogs": []

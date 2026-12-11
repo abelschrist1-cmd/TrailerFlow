@@ -1,91 +1,77 @@
 # TrailerFlow
 
-**IMDb-first trailer playback for Nuvio, with TMDB as a complete fallback.**
+**Intelligent IMDb-first trailer playback for Nuvio, with ranked TMDB fallback.**
 
 TrailerFlow is a standalone stream addon that works alongside AIOMetadata. AIOMetadata remains responsible for title metadata and integration; TrailerFlow resolves trailer playback.
 
 ## Provider priority
 
-TrailerFlow uses a sequential source policy:
+1. **IMDb first.** Resolve primary IMDb videos and inspect actual playback encodings.
+2. **Verified HD only.** Prefer verified 1080p+ (1440p/4K included); accept verified 720p only when no 1080p+ rendition is available.
+3. **TMDB fallback.** If IMDb has no usable HD source, discard IMDb candidates and switch completely to TMDB.
+4. **No source mixing.** A response contains IMDb only or TMDB only.
 
-1. **IMDb first.** Resolve the title's primary IMDb videos and inspect actual playback encodings.
-2. **Accept IMDb only at 1080p or 720p.** Prefer 1080p or higher (including 1440p and 4K). Use verified 720p only when no 1080p+ rendition is available.
-3. **Fall back to TMDB if IMDb has no usable HD trailer.** This includes an IMDb miss, inaccessible playback URL, failed format inspection, or only SD/unknown renditions.
-4. **TMDB takes over completely.** Once fallback begins, IMDb candidates are discarded. TMDB's associated YouTube Trailer/Teaser entries are accepted without requiring trusted-channel verification or exact resolution metadata, provided they are not explicitly labelled SD/480p or lower.
+There is no YouTube smart-search engine. TrailerFlow does not run broad YouTube searches or depend on the unofficial `youtubei.js` client.
 
-There is no YouTube smart-search engine. TrailerFlow does not run broad YouTube searches, search channel names, inspect search-result candidates, or depend on the unofficial `youtubei.js` client.
+## Intelligent TMDB selection
 
-## Resolution rules
+TMDB does not verify the rendition YouTube will play. TrailerFlow therefore keeps every TMDB result labelled **resolution unverified** and never treats TMDB's numeric `size` field as actual playback resolution.
 
-### IMDb primary
+Candidates are scored in this order:
+1. Explicit resolution hints in the video name (4K, 1440p, 1080p, 720p); ranking hints only.
+2. TMDB's official-upload flag.
+3. "Official" wording in the video name.
+4. Full Trailer entries over Teasers.
+5. Theatrical/final trailer wording and recency as tie-breakers.
 
-- Uses IMDb's primary video metadata for the supplied IMDb title ID.
+Unknown-quality trailers remain eligible. Entries explicitly labelled SD, 480p/480i, 360p/360i, 240p, or 144p are rejected. Obvious fan edits, AMVs, reactions, reviews, recaps, explanations, parodies, compilations, gameplay, featurettes, interviews, clips, and unrelated promo material are filtered. YouTube IDs are validated and duplicate IDs are collapsed to their strongest candidate. The native Nuvio/YouTube player chooses the actual available rendition.
+
+## IMDb primary
+
+- Uses IMDb primary video metadata for the supplied IMDb title ID.
 - Inspects progressive MP4 encodings and HLS master playlists.
 - Accepts verified 1080p+ and verified 720p only.
 - Rejects SD/480p and unknown resolutions.
-- If IMDb cannot provide an eligible playable rendition, it is treated as unavailable and TMDB fallback begins.
+- Falls back to TMDB if IMDb cannot provide an eligible playable rendition.
 
-### TMDB fallback
+## Reliability and performance
 
-- Maps IMDb and TVDB IDs through TMDB's external-ID Find endpoint.
-- Supports direct TMDB IDs.
-- Uses TMDB's associated YouTube Trailer and Teaser entries.
-- Does not require the channel to be on a trusted list.
-- Does not require exact resolution metadata or live format inspection. TMDB's `size` field is not presented as verified playback quality.
-- Accepts unknown resolution so Nuvio's native YouTube player can select the best available rendition.
-- Rejects entries explicitly labelled SD, 480p/480i, 360p/360i, 240p, or 144p in their video name.
-- Ranks explicit quality hints first, then official uploads, full trailers over teasers, and newer entries. A name-based quality hint is only a ranking hint, never a verified-resolution claim.
-- Filters obvious fan-made edits, AMVs, reactions, reviews, recaps, explanations, parodies, compilations, gameplay videos, and unrelated uploads.
-- Keeps unofficial entries eligible when they otherwise match; `official=false` is not a rejection criterion.
-
-TMDB fallback results remain labelled **resolution unverified**. The native Nuvio/YouTube player chooses the rendition it can play; TrailerFlow does not claim that a TMDB video is 1080p or 720p based on metadata alone.
-
-## No source mixing
-
-The provider decision is per title:
-
-- If IMDb returns at least one usable 1080p/720p playback source, only IMDb results are returned.
-- If IMDb returns no usable source, only TMDB results are returned.
-- TMDB is not queried after IMDb success.
-- IMDb is not retried or merged after TMDB fallback begins.
+- **Single-flight resolution:** concurrent requests for the same title share one upstream IMDb/TMDB lookup.
+- **Bounded LRU cache:** frequently requested titles stay warm while old entries are evicted at capacity.
+- **Expiry-aware IMDb caching:** signed playback URLs are not cached beyond their safe expiry window.
+- **Short negative cache:** missing results are cached briefly to avoid hammering providers.
+- **Safe operational metrics:** `/api/status` exposes cache counters, cache capacity and in-flight resolution count without revealing secrets or signed trailer URLs.
 
 ## AIOMetadata integration
 
-- The manifest exposes the standard `stream` resource for movies and series.
-- It accepts IMDb IDs (`tt…`), TMDB IDs (`tmdb:…`), and TVDB IDs (`tvdb:…`).
-- The stream endpoint returns `{ "streams": [...] }`, using direct `url` entries for IMDb and `ytId` entries for TMDB.
-- AIOMetadata's current trailer integration supplies an IMDb ID; TrailerFlow uses that as the primary lookup key.
-- No AIOMetadata fork, metadata-provider selection, catalog, or artwork configuration needs to be replaced.
+- Standard `stream` resource for movies and series.
+- Accepts IMDb IDs (`tt…`), TMDB IDs (`tmdb:…`), and TVDB IDs (`tvdb:…`).
+- Returns `{ "streams": [...] }`, using direct `url` entries for IMDb and `ytId` entries for TMDB.
+- No AIOMetadata fork, metadata-provider selection, catalog, or artwork configuration needs to change.
 
-## Control Center
+## Endpoints
 
-The root route `/` serves a status page showing the active provider order and installation URL.
+- `/manifest.json` — addon manifest.
+- `/stream/{type}/{videoId}.json` — Nuvio stream response.
+- `/api/status` — version, provider policy and safe performance counters.
+- `/` — Control Center.
 
-- `/api/status` exposes provider availability and the resolution policy without exposing secrets.
-- The previous manual YouTube smart-search diagnostic endpoint has been removed.
-
-## Requirements
+## Requirements and local setup
 
 - Node.js 20+
 - TMDB API key
 - Internet access to IMDb and TMDB
-
-## Run locally
 
     npm install
     cp .env.example .env
     # Add TMDB_API_KEY to .env
     npm start
 
-Open `http://localhost:7000/manifest.json`.
-
-Run tests with:
-
-    npm test
+Run tests with `npm test`.
 
 ## Install in Nuvio
 
-Deploy the service to an HTTPS host, then add its manifest URL in Settings → Content & Discovery → Addons:
+Use the deployed manifest URL in AIOMetadata's trailer addon settings:
 
     https://YOUR-HOST/manifest.json
 
@@ -96,10 +82,11 @@ Deploy the service to an HTTPS host, then add its manifest URL in Settings → C
 | PORT | 7000 | HTTP port |
 | TMDB_API_KEY | — | TMDB API key for title ID mapping and fallback trailer entries |
 | REQUEST_TIMEOUT_MS | 6500 | Per-request provider timeout |
-| RESOLUTION_TIMEOUT_MS | 4800 | Total resolution budget, below AIOMetadata's documented 6-second default |
+| RESOLUTION_TIMEOUT_MS | 4800 | Total resolution budget |
 | CACHE_TTL_SECONDS | 21600 | Default successful-result cache duration |
+| CACHE_MAX_ENTRIES | 1000 | Maximum in-memory cache entries before LRU eviction |
 
-## Research references
+## References
 
 - [Nuvio addon protocol](https://nuvio.tv/docs/addon-protocol)
 - [TMDB Find documentation](https://developer.themoviedb.org/docs/finding-data)

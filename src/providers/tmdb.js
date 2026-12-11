@@ -1,9 +1,6 @@
-const OBVIOUSLY_UNRELATED = /\b(?:amv|fan[\s-]?(?:made|edit)|reaction|reacts|review|recap|ending explained|explained|breakdown|analysis|mashup|compilation|gameplay|walkthrough|parody|spoof|music video|opening theme|ending theme|full movie)\b/i;
-
-// TMDB does not verify the rendition YouTube will actually play. We only use
-// resolution words explicitly present in the video name as hints. In
-// particular, TMDB's numeric "size" field is never treated as resolution.
+const OBVIOUSLY_UNRELATED = /\b(?:amv|fan[\s-]?(?:made|edit)|reaction|reacts|review|recap|ending explained|explained|breakdown|analysis|mashup|compilation|gameplay|walkthrough|parody|spoof|music video|opening theme|ending theme|full movie|behind the scenes|making of|featurette|interview|deleted scene|tv spot|commercial|promo|clip)\b/i;
 const LOW_QUALITY_HINT = /\b(?:SD|480p|480i|360p|360i|240p|144p)\b/i;
+const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 
 function resolutionHint(video) {
   const label = String(video?.name || "").toUpperCase();
@@ -14,38 +11,48 @@ function resolutionHint(video) {
   if (LOW_QUALITY_HINT.test(label)) return 480;
   return 0;
 }
-
 function isUsableVideo(video) {
-  if (!video || video.site !== "YouTube" || !video.key) return false;
+  if (!video || video.site !== "YouTube" || !YOUTUBE_ID.test(String(video.key || ""))) return false;
   if (!["Trailer", "Teaser"].includes(video.type)) return false;
-  const label = [video.name, video.key].filter(Boolean).join(" ");
-  if (OBVIOUSLY_UNRELATED.test(label)) return false;
-  // Reject only explicit low-resolution labels. Unknown quality remains
-  // eligible so Nuvio's native YouTube player can select its best rendition.
-  if (LOW_QUALITY_HINT.test(String(video.name || ""))) return false;
-  return true;
+  const label = String(video.name || "");
+  return !OBVIOUSLY_UNRELATED.test(label) && !LOW_QUALITY_HINT.test(label);
 }
-
+function qualityTier(video) {
+  const height = resolutionHint(video);
+  if (height >= 2160) return 4;
+  if (height >= 1440) return 3;
+  if (height >= 1080) return 2;
+  if (height >= 720) return 1;
+  return 0;
+}
+function recencyScore(video) {
+  const timestamp = Date.parse(video?.published_at || "");
+  if (!Number.isFinite(timestamp)) return 0;
+  const ageDays = Math.max(0, (Date.now() - timestamp) / 86_400_000);
+  return Math.max(0, 10 - ageDays / 365);
+}
+function scoreVideo(video) {
+  const name = String(video.name || "").toLowerCase();
+  return qualityTier(video) * 1000 +
+    (video.official === true ? 120 : 0) +
+    (/\bofficial\b/.test(name) ? 35 : 0) +
+    (video.type === "Trailer" ? 30 : -20) +
+    (/\b(?:theatrical|final|full)\s+trailer\b/.test(name) ? 15 : 0) +
+    (/\b(?:international|red band)\b/.test(name) ? 3 : 0) +
+    recencyScore(video);
+}
 function rankVideos(videos) {
   const unique = new Map();
   for (const video of Array.isArray(videos) ? videos : []) {
     if (!isUsableVideo(video)) continue;
     const previous = unique.get(video.key);
-    if (!previous || resolutionHint(video) > resolutionHint(previous)) {
-      unique.set(video.key, video);
-    }
+    if (!previous || scoreVideo(video) > scoreVideo(previous)) unique.set(video.key, video);
   }
-
   return [...unique.values()]
-    .sort((a, b) =>
-      resolutionHint(b) - resolutionHint(a) ||
-      Number(b.official === true) - Number(a.official === true) ||
-      Number(b.type === "Trailer") - Number(a.type === "Trailer") ||
-      String(b.published_at || "").localeCompare(String(a.published_at || ""))
-    )
+    .sort((a, b) => scoreVideo(b) - scoreVideo(a) ||
+      String(b.published_at || "").localeCompare(String(a.published_at || "")))
     .slice(0, 5);
 }
-
 async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch) {
   const url = new URL("https://api.themoviedb.org/3" + path);
   url.searchParams.set("api_key", apiKey);
@@ -53,7 +60,6 @@ async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch) {
   if (!response.ok) throw new Error("TMDB responded " + response.status);
   return response.json();
 }
-
 function toStreams(videos) {
   return rankVideos(videos).map(video => ({
     name: "TrailerFlow · TMDB",
@@ -62,25 +68,18 @@ function toStreams(videos) {
     source: "TMDB",
     type: video.type,
     official: Boolean(video.official),
-    // A name-based resolution hint is used for ranking only. It is not
-    // exposed as verified quality and never overrides YouTube's rendition.
     height: 0,
     fallback: true,
     qualityVerified: false
   }));
 }
-
 export function createTmdbProvider({ apiKey, timeoutMs = 4500, fetchImpl = fetch }) {
   return {
     name: "TMDB",
     timeoutMs,
     async resolve({ imdbId, tmdbId, tvdbId, season, type }) {
       if (!apiKey) return [];
-      let movie = null;
-      let show = null;
-
-      // A TMDB ID is already canonical. IMDb and TVDB IDs are translated
-      // through TMDB's external-ID resolver.
+      let movie = null, show = null;
       if (tmdbId) {
         if (type === "movie") movie = { id: tmdbId };
         else show = { id: tmdbId };
@@ -90,35 +89,27 @@ export function createTmdbProvider({ apiKey, timeoutMs = 4500, fetchImpl = fetch
         if (!externalId || !externalSource) return [];
         const found = await tmdbFetch(
           "/find/" + encodeURIComponent(externalId) + "?external_source=" + externalSource,
-          apiKey,
-          timeoutMs,
-          fetchImpl
+          apiKey, timeoutMs, fetchImpl
         );
         movie = type === "movie" ? found.movie_results?.[0] || null : null;
         show = type === "series" ? found.tv_results?.[0] || null : null;
       }
-
       if (movie) {
         const data = await tmdbFetch("/movie/" + movie.id + "/videos", apiKey, timeoutMs, fetchImpl);
         return toStreams(data.results);
       }
-
       if (show) {
         const path = season === null
           ? "/tv/" + show.id + "/videos"
           : "/tv/" + show.id + "/season/" + season + "/videos";
         let data = await tmdbFetch(path, apiKey, timeoutMs, fetchImpl);
         let videos = rankVideos(data.results || []);
-
-        // Many shows, including anime, have no season-level video records.
-        // Fall back to the series-level list before declaring a miss.
         if (season !== null && videos.length === 0) {
           data = await tmdbFetch("/tv/" + show.id + "/videos", apiKey, timeoutMs, fetchImpl);
           videos = rankVideos(data.results || []);
         }
         return toStreams(videos);
       }
-
       return [];
     }
   };
