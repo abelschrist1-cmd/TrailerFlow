@@ -48,6 +48,7 @@ export function createTrailerFlowServer({
   cacheStore = defaultCache,
   singleFlightStore = defaultSingleFlight,
   imdbProvider = defaultImdbProvider,
+  kinoCheckProvider = defaultKinoCheckProvider,
   tmdbProvider = defaultTmdbProvider
 } = {}) {
   return createServer(async (req, res) => {
@@ -116,7 +117,7 @@ export function createTrailerFlowServer({
           inFlightResolutions: singleFlightStore.size
         },
         integration: "aiometadata-stream-v1",
-        qualityPolicy: "provider-specific-imdb-strict-tmdb-flexible"
+        qualityPolicy: "imdb-verified-1080p-kinoCheck-hd-tmdb-flexible"
       }, 30);
 
       const parts = url.pathname.split("/");
@@ -149,6 +150,7 @@ export function createTrailerFlowServer({
           parsed,
           type,
           imdbProvider,
+          kinoCheckProvider,
           tmdbProvider,
           deadlineMs: appConfig.resolutionTimeoutMs
         });
