@@ -71,20 +71,16 @@ export function createTmdbProvider({ apiKey, timeoutMs, fetchImpl = fetch }) {
           data = await tmdbFetch(`/tv/${show.id}/videos`, apiKey, timeoutMs, fetchImpl);
           videos = rankVideos(data.results || []);
         }
-        return videos.map(v => (() => {
-          const height = Number(v.size) || 0;
-          const quality = height >= 2160 ? "4K" : height >= 1440 ? "1440p" : height >= 1080 ? "1080p" : height >= 720 ? "720p" : "quality unknown";
-          return {
-            name: "TrailerFlow · TMDB",
-            title: `${v.type === "Trailer" ? "Trailer" : "Teaser"} · ${quality} · ${v.name || "YouTube"}`,
-            ytId: v.key,
-            source: "TMDB",
-            type: v.type,
-            official: Boolean(v.official),
-            height,
-            fallback: height < 1080
-          };
-        })());
+        return videos.map(v => ({
+          name: "TrailerFlow · TMDB",
+          title: `Trailer · resolution unverified · ${v.name || "YouTube"}`,
+          ytId: v.key,
+          source: "TMDB",
+          type: v.type,
+          official: Boolean(v.official),
+          height: 0,
+          fallback: true
+        }));
       }
       return [];
     }
