@@ -13,6 +13,7 @@ export async function resolveTrailer({
   parsed,
   type,
   imdbProvider,
+  kinoCheckProvider,
   tmdbProvider,
   deadlineMs = 4800,
   now = Date.now
@@ -66,8 +67,44 @@ export async function resolveTrailer({
     }
   }
 
-  const elapsed = Math.max(0, now() - startedAt);
-  const remainingMs = Math.max(0, Number(deadlineMs) - elapsed);
+  let elapsed = Math.max(0, now() - startedAt);
+  let remainingMs = Math.max(0, Number(deadlineMs) - elapsed);
+
+  // KinoCheck is the dedicated additional provider between IMDb and TMDB.
+  // It receives the original AIOMetadata IDs and translates TVDB through TMDB
+  // only when needed; no title-only fuzzy search is used.
+  if (remainingMs > 0 && kinoCheckProvider) {
+    try {
+      const kinoResults = await resolveWithDeadline(
+        kinoCheckProvider,
+        { ...parsed, type },
+        { defaultTimeoutMs: remainingMs, deadlineMs: remainingMs }
+      );
+      const seenKino = new Set();
+      const kinoStreams = (Array.isArray(kinoResults) ? kinoResults : [])
+        .filter(item => item && item.source === "KinoCheck" && item.ytId)
+        .filter(item => {
+          const key = String(item.ytId);
+          if (seenKino.has(key)) return false;
+          seenKino.add(key);
+          return true;
+        })
+        .slice(0, 4)
+        .map(item => ({
+          name: item.name || "TrailerFlow · KinoCheck",
+          title: item.title || "KinoCheck · trailer",
+          ytId: item.ytId
+        }));
+      if (kinoStreams.length) {
+        return { source: "KinoCheck", cacheTtlSeconds: 3600, streams: kinoStreams };
+      }
+    } catch (error) {
+      console.warn("[KinoCheck fallback] " + safeMessage(error));
+    }
+  }
+
+  elapsed = Math.max(0, now() - startedAt);
+  remainingMs = Math.max(0, Number(deadlineMs) - elapsed);
   if (remainingMs <= 0 || !tmdbProvider) {
     return { source: null, cacheTtlSeconds: 300, streams: [] };
   }
