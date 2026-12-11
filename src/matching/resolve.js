@@ -69,14 +69,15 @@ export async function resolveTrailer({
       { defaultTimeoutMs: remainingMs, deadlineMs: remainingMs }
     );
 
-    // TMDB identifies candidates; YouTube player metadata must independently
-    // verify a real 1080p+ video rendition before a candidate can pass.
+    // TMDB is intentionally more permissive than IMDb: allow unknown resolution,
+    // but its provider adapter rejects explicit SD/480p-or-lower labels and
+    // ranks remaining candidates by quality hints, official status and relevance.
     const streams = (tmdbResults || [])
-      .filter(item => item && item.qualityVerified === true && Number(item.height) >= 1080 && (item.ytId || item.url))
+      .filter(item => item && item.source === "TMDB" && (item.ytId || item.url))
       .slice(0, 4)
       .map(item => ({
         name: item.name || "TrailerFlow · TMDB",
-        title: item.title || `TMDB trailer · ${item.height}p verified`,
+        title: item.title || "TMDB trailer · resolution unverified",
         ...(item.url ? { url: item.url } : {}),
         ...(item.ytId ? { ytId: item.ytId } : {})
       }));
