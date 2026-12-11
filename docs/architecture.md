@@ -18,9 +18,10 @@ Provider resolution is sequential, never concurrent:
 1. If an IMDb ID is present, resolve IMDb first.
 2. Inspect the returned MP4/HLS playback data and keep only verified renditions at 1080p+ or 720p.
 3. If at least one eligible IMDb rendition exists, return IMDb only and stop.
-4. If IMDb is missing, inaccessible, too slow, or only exposes SD/unknown formats, discard its candidates and query TMDB.
-5. TMDB returns its associated YouTube Trailer/Teaser entries. These are accepted without trusted-channel or exact-resolution verification, after filtering obvious fan edits and unrelated content.
-6. No IMDb and TMDB candidates are ever mixed in one response.
+4. If IMDb is missing, inaccessible, too slow, or only exposes SD/480p/unknown formats, discard its candidates and query TMDB.
+5. TMDB returns associated YouTube Trailer/Teaser entries without trusted-channel or exact-resolution verification, after filtering obvious fan edits/unrelated content and explicit SD/480p-or-lower labels.
+6. Unknown TMDB resolution remains eligible. TMDB's numeric `size` metadata is not used as a quality measurement.
+7. No IMDb and TMDB candidates are ever mixed in one response.
 
 For direct TMDB/TVDB IDs, TMDB is used directly because no IMDb ID is available.
 
@@ -52,7 +53,7 @@ When the data service is inconclusive, TrailerFlow parses the public IMDb title 
 - Parse EXT-X-STREAM-INF variant resolutions; a variant must have a following URI.
 - Keep the HLS master URL, not a child rendition URL, so separate audio groups remain available.
 - HLS replaces MP4 only when its verified height is higher. At equal resolution, progressive MP4 wins for faster startup.
-- 720p is the minimum eligible resolution. SD and unknown resolutions are never selected.
+- 720p is the minimum eligible resolution. SD/480p and unknown resolutions are never selected.
 
 ### Backoff and cache
 
@@ -65,7 +66,9 @@ When the data service is inconclusive, TrailerFlow parses the public IMDb title 
 
 ## TMDB fallback
 
-TMDB's /find/{external_id} flow maps the IMDb ID to a movie or TV record. TrailerFlow then requests the relevant movie, show, or season video list. Official entries and full trailers rank above teasers and unofficial entries, but `official=false` is not a rejection criterion. Entries are not required to expose exact resolution metadata. Obvious fan edits and unrelated video types/titles are filtered. The addon returns YouTube IDs rather than pretending TMDB has IMDb's direct MP4/HLS source.
+TMDB's /find/{external_id} flow maps the IMDb ID to a movie or TV record. TrailerFlow then requests the relevant movie, show, or season video list. Video entries are deduplicated by YouTube ID. Explicit quality hints in the TMDB video name are used only to rank candidates; they do not establish verified resolution. Entries labelled SD, 480p/480i, 360p/360i, 240p, or 144p are rejected. Unknown resolution remains eligible so Nuvio's native YouTube player can choose its best available rendition. Remaining entries rank by name-based quality hint, official status, full trailer over teaser, then publication date. `official=false` is not a rejection criterion.
+
+The adapter intentionally ignores TMDB's numeric `size` field because it does not prove the actual YouTube playback rendition.
 
 References: https://developer.themoviedb.org/docs/finding-data and https://developer.themoviedb.org/reference/movie-videos.
 
@@ -82,6 +85,7 @@ References: https://developer.themoviedb.org/docs/finding-data and https://devel
 - IMDb's GraphQL service is undocumented and may change or refuse requests.
 - IMDb public-page parsing cannot reproduce Arc's in-app WebView behavior against WAF/bot challenges.
 - TMDB's video list is more permissive, and a record's reported size is not proof of actual playback resolution.
+- A name-based TMDB quality label can be inaccurate; it is only a ranking hint. Unknown quality is never rejected.
 - The native YouTube player may adapt TMDB videos to a lower rendition based on device capability, network conditions, or player policy.
 - TMDB requires a user-provided API key.
 - The cache is process-local and resets on restart.
