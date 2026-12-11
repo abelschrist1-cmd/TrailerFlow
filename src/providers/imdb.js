@@ -2,7 +2,7 @@ const ENDPOINT = "https://api.graphql.imdb.com/";
 const CLIENT_NAME = "nuvio-tv";
 const QUERY = `query TitleTrailer($id: ID!) {
   title(id: $id) {
-    primaryVideos(first: 1) {
+    primaryVideos(first: 8) {
       edges {
         node {
           id
@@ -60,8 +60,11 @@ export function parseImdbGraphql(payload) {
   const edges = payload?.data?.title?.primaryVideos?.edges;
   if (!Array.isArray(edges)) return { status: "pending" };
   if (edges.length === 0) return { status: "missing" };
-  const video = parseVideoNode(edges[0]?.node);
-  return video && video.encodings.length ? { status: "found", video } : { status: "pending" };
+  const videos = edges
+    .slice(0, 8)
+    .map(edge => parseVideoNode(edge?.node))
+    .filter(video => video && video.encodings.length);
+  return videos.length ? { status: "found", video: videos[0], videos } : { status: "pending" };
 }
 
 export function parseImdbTitlePage(html, imdbId) {
@@ -73,8 +76,11 @@ export function parseImdbTitlePage(html, imdbId) {
     const edges = primary?.edges;
     if (!Array.isArray(edges)) return { status: "pending" };
     if (edges.length === 0) return { status: "missing" };
-    const video = parseVideoNode(edges[0]?.node);
-    return video ? { status: "found", video } : { status: "pending" };
+    const videos = edges
+      .slice(0, 8)
+      .map(edge => parseVideoNode(edge?.node))
+      .filter(video => video && video.encodings.length);
+    return videos.length ? { status: "found", video: videos[0], videos } : { status: "pending" };
   } catch {
     return { status: "pending" };
   }
@@ -265,11 +271,11 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
     name: "IMDb",
     timeoutMs: 22_000,
     async resolve({ imdbId }) {
-      if (!/^tt\d+$/.test(imdbId)) return [];
+      if (!/^tt\\d+$/.test(imdbId)) return [];
       let result = { status: "pending" };
 
-      // A refused/failed data-service request pauses only the API. The public page
-      // fallback remains available, just as in Arc's resolver.
+      // Query IMDb once for several primary videos instead of assuming its first
+      // result is the best trailer. The public-page fallback remains available.
       if (backoff.allowed()) {
         try {
           result = await lookupApi(imdbId);
@@ -287,42 +293,63 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
           result = await lookupTitlePage(imdbId);
           usedTitlePage = true;
         } catch {
-          // Page fallback failures do not count as data-service failures.
           return [];
         }
       }
       if (result.status === "missing" || result.status !== "found") return [];
 
-      let selected = await selectPlayback(result.video, fetchImpl);
-      let ttl = selected ? cacheLifetimeForUrl(selected.url, now(), 1800) : 0;
-      // Arc retries through the title page when the data-service answer cannot
-      // yield a usable stream (for example, an unavailable HLS master).
-      if ((!selected || ttl < 60) && !usedTitlePage) {
+      const candidates = result.videos || (result.video ? [result.video] : []);
+      const evaluate = async (video) => {
+        let selected = await selectPlayback(video, fetchImpl);
+        let ttl = selected ? cacheLifetimeForUrl(selected.url, now(), 1800) : 0;
+        return { video, selected, ttl };
+      };
+      let evaluated = await Promise.all(candidates.slice(0, 8).map(evaluate));
+
+      // If the GraphQL candidates did not produce any usable HD rendition,
+      // re-check the public title page once; it can expose a different video set.
+      if (!usedTitlePage && !evaluated.some(item => item.selected && item.ttl >= 60 && item.selected.height >= 720)) {
         try {
           const pageResult = await lookupTitlePage(imdbId);
           usedTitlePage = true;
           if (pageResult.status === "found") {
-            const pageSelection = await selectPlayback(pageResult.video, fetchImpl);
-            const pageTtl = pageSelection ? cacheLifetimeForUrl(pageSelection.url, now(), 1800) : 0;
-            if (pageSelection && pageTtl >= 60) {
-              selected = pageSelection;
-              ttl = pageTtl;
-            }
+            const pageCandidates = pageResult.videos || (pageResult.video ? [pageResult.video] : []);
+            const pageEvaluated = await Promise.all(pageCandidates.slice(0, 8).map(evaluate));
+            evaluated = [...evaluated, ...pageEvaluated];
           }
         } catch {
-          // Keep the result inconclusive; the TMDB provider can still answer.
+          // Keep the GraphQL candidates; TMDB can still provide a fallback.
         }
       }
-      if (!selected || ttl < 60) return [];
-      const isLowResolution = selected.height < 720;
-      return [{
-        name: "TrailerFlow · IMDb",
-        title: `IMDb · ${selected.height >= 2160 ? "4K" : selected.height >= 1440 ? "1440p" : selected.height >= 1080 ? "1080p" : selected.height >= 720 ? "720p" : "SD"}`,
-        url: selected.url,
-        source: "IMDb",
-        cacheTtlSeconds: Math.min(ttl, isLowResolution ? 300 : 1800),
-        fallback: isLowResolution
-      }];
+
+      const unique = new Map();
+      for (const item of evaluated) {
+        if (!item.selected || item.ttl < 60) continue;
+        const key = item.selected.url;
+        const previous = unique.get(key);
+        if (!previous || item.selected.height > previous.selected.height) unique.set(key, item);
+      }
+      const ranked = [...unique.values()].sort((a, b) =>
+        b.selected.height - a.selected.height ||
+        b.ttl - a.ttl ||
+        String(a.video.id).localeCompare(String(b.video.id))
+      ).slice(0, 4);
+
+      return ranked.map(({ selected, ttl }) => {
+        const height = selected.height || 0;
+        const label = height >= 2160 ? "4K" : height >= 1440 ? "1440p" : height >= 1080 ? "1080p" : height >= 720 ? "720p" : "SD";
+        return {
+          name: "TrailerFlow · IMDb",
+          title: `IMDb · ${label}`,
+          url: selected.url,
+          source: "IMDb",
+          height,
+          cacheTtlSeconds: Math.min(ttl, height < 1080 ? 300 : 1800),
+          // 1080p is the target. 720p is retained only if no better provider
+          // result exists; SD remains the final emergency fallback.
+          fallback: height < 1080
+        };
+      });
     }
   };
 }
