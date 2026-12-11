@@ -227,7 +227,7 @@ export function createYouTubeProvider({
     diagnostics.searchedQueries = queries;
 
     const settled = await Promise.allSettled(queries.map(query =>
-      withTimeout(client.search(query, { type: "video" }), timeoutMs, "YouTube search")
+      withTimeout(Promise.resolve().then(() => client.search(query, { type: "video" })), timeoutMs, "YouTube search")
     ));
     const videos = new Map();
     settled.forEach((result, index) => {
