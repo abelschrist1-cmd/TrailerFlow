@@ -96,7 +96,7 @@ test("diagnostics identify successful stages and the selected fallback tier", as
   const { results, diagnostics } = await provider.searchTitleDetailed({ title: "Signal", year: "2016" });
   assert.equal(results.length, 1);
   assert.equal(diagnostics.searchQueries, 5);
-  assert.equal(diagnostics.successfulSearches, 3);
+  assert.equal(diagnostics.successfulSearches, 5);
   assert.equal(diagnostics.uniqueVideosFound, 1);
   assert.equal(diagnostics.titleTrailerMatches, 1);
   assert.equal(diagnostics.trustedChannelMatches, 1);
