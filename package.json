@@ -1,8 +1,8 @@
 {
   "name": "trailerflow",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": false,
-  "description": "IMDb-first trailer playback with smart unverified TMDB fallback",
+  "description": "Intelligent IMDb-first trailer playback with ranked TMDB fallback",
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {
