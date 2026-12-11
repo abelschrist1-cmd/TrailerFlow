@@ -56,7 +56,7 @@ function rankVideos(videos) {
   return [...unique.values()]
     .sort((a, b) => scoreVideo(b) - scoreVideo(a) ||
       String(b.published_at || "").localeCompare(String(a.published_at || "")))
-    .slice(0, 5);
+    .slice(0, 8);
 }
 
 async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch) {
@@ -142,16 +142,21 @@ export function createTmdbProvider({
 
       if (show?.id) {
         if (season !== null && season !== undefined) {
-          const seasonData = await tmdbFetch(
-            "/tv/" + encodeURIComponent(show.id) + "/season/" + encodeURIComponent(season) + "/videos",
-            key, this.timeoutMs, fetchImpl
-          );
-          const seasonStreams = await toStreams(seasonData.results, inspectYoutube);
-          if (seasonStreams.length) return seasonStreams;
+          try {
+            const seasonData = await tmdbFetch(
+              "/tv/" + encodeURIComponent(show.id) + "/season/" + encodeURIComponent(season) + "/videos",
+              key, this.timeoutMs, fetchImpl
+            );
+            const seasonStreams = await toStreams(seasonData.results, inspectYoutube);
+            if (seasonStreams.length) return seasonStreams;
+          } catch {
+            // Season metadata can be incomplete or the requested season may not
+            // exist in TMDB. Continue to the series-level trailer collection.
+          }
         }
 
-        // Important: retry series-level videos when season videos are absent OR
-        // present but unusable after quality inspection. This avoids false misses.
+        // Retry series-level videos when season videos are absent, rejected by
+        // quality inspection, or the season endpoint itself is unavailable.
         const seriesData = await tmdbFetch("/tv/" + encodeURIComponent(show.id) + "/videos", key, this.timeoutMs, fetchImpl);
         return toStreams(seriesData.results, inspectYoutube);
       }
