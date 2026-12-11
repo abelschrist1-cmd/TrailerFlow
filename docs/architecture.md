@@ -16,11 +16,11 @@ Reference: https://nuvio.tv/docs/addon-protocol.
 Provider resolution is sequential, never concurrent:
 
 1. If an IMDb ID is present, resolve IMDb first.
-2. Inspect the returned MP4/HLS playback data and keep only verified renditions at 1080p+ or 720p.
+2. Inspect the returned MP4/HLS playback data and keep only verified renditions at 1080p+ only.
 3. If at least one eligible IMDb rendition exists, return IMDb only and stop.
 4. If IMDb is missing, inaccessible, too slow, or only exposes SD/480p/unknown formats, discard its candidates and query TMDB.
-5. TMDB returns associated YouTube Trailer/Teaser entries without trusted-channel or exact-resolution verification, after filtering obvious fan edits/unrelated content and explicit SD/480p-or-lower labels.
-6. Unknown TMDB resolution remains eligible. TMDB's numeric `size` metadata is not used as a quality measurement.
+5. TMDB returns associated YouTube Trailer/Teaser candidate IDs after filtering obvious fan edits/unrelated content and explicit SD/480p-or-lower labels.
+6. Each candidate is checked against YouTube player metadata. Only candidates with a reported video rendition at 1080p or higher are eligible; unknown quality is rejected.
 7. No IMDb and TMDB candidates are ever mixed in one response.
 
 For direct TMDB/TVDB IDs, TMDB is used directly because no IMDb ID is available.
@@ -53,7 +53,7 @@ When the data service is inconclusive, TrailerFlow parses the public IMDb title 
 - Parse EXT-X-STREAM-INF variant resolutions; a variant must have a following URI.
 - Keep the HLS master URL, not a child rendition URL, so separate audio groups remain available.
 - HLS replaces MP4 only when its verified height is higher. At equal resolution, progressive MP4 wins for faster startup.
-- 720p is the minimum eligible resolution. SD/480p and unknown resolutions are never selected.
+- 1080p is the minimum eligible resolution. 720p, SD/480p and unknown resolutions are never selected.
 
 ### Backoff and cache
 
@@ -84,8 +84,8 @@ References: https://developer.themoviedb.org/docs/finding-data and https://devel
 
 - IMDb's GraphQL service is undocumented and may change or refuse requests.
 - IMDb public-page parsing cannot reproduce Arc's in-app WebView behavior against WAF/bot challenges.
-- TMDB's video list is more permissive, and a record's reported size is not proof of actual playback resolution.
-- A name-based TMDB quality label can be inaccurate; it is only a ranking hint. Unknown quality is never rejected.
+- TMDB's video list is only a candidate index; YouTube player metadata is required to verify a 1080p+ video rendition.
+- A name-based TMDB quality label is only a ranking hint and never qualifies a candidate without independent YouTube verification.
 - The native YouTube player may adapt TMDB videos to a lower rendition based on device capability, network conditions, or player policy.
 - TMDB requires a user-provided API key.
 - The cache is process-local and resets on restart.
