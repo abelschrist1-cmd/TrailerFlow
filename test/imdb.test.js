@@ -164,7 +164,7 @@ test("IMDb video-page fallback is used when the title page exposes only a video 
   const provider = createImdbProvider({fetchImpl});
   const result = await provider.resolve({imdbId:"tt1234567"});
   assert.equal(result[0].source,"IMDb");
-  assert.match(result[0].url,/720p\.mp4$/);
+  assert.match(result[0].url,/1080p\.mp4$/);
 });
 
 test("IMDb signed URL expiry supports path-style expiry markers", () => {
