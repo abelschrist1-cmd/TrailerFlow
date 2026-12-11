@@ -1,8 +1,8 @@
 const API = "https://www.googleapis.com/youtube/v3";
 
 function normalize(value = "") {
-  return String(value).normalize("NFKD").replace(/\\p{M}/gu, "")
-    .toLowerCase().replace(/[^\\p{L}\\p{N}]+/gu, " ").trim();
+  return String(value).normalize("NFKD").replace(/\p{M}/gu, "")
+    .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
 function titleScore(title, target) {
@@ -19,7 +19,7 @@ function looksLikeTrailer(item, targetTitle) {
   const title = normalize(item.snippet?.title || "");
   const channel = normalize(item.snippet?.channelTitle || "");
   const bad = /reaction|review|explained|ending explained|recap|amv|fan made|fanmade|gameplay|edit|tribute|parody/.test(title);
-  const trailerSignal = /trailer|teaser|official preview|promotional video|\\bpv\\b/.test(title);
+  const trailerSignal = /trailer|teaser|official preview|promotional video|\bpv\b/.test(title);
   const score = titleScore(item.snippet?.title || "", targetTitle);
   const officialSignal = /official|pictures|studios|animation|anime|networks|films|entertainment/.test(channel);
   return !bad && trailerSignal && score >= 0.55
