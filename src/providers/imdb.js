@@ -341,8 +341,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
           source: "IMDb",
           height,
           cacheTtlSeconds: Math.min(ttl, height < 1080 ? 300 : 1800),
-          // 1080p is the target. 720p is retained only if no better provider
-          // result exists; SD remains the final emergency fallback.
+          // Verified 720p is retained only when no 1080p+ candidate wins.
           qualityVerified: true,
           fallback: height < 1080
         };
