@@ -162,10 +162,12 @@ function createBackoff(now = Date.now) {
   };
 }
 
-async function requestJson(fetchImpl, url, options, timeoutMs) {
+async function requestJson(fetchImpl, url, options, timeoutMs, externalSignal) {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
   const response = await fetchImpl(url, {
     ...options,
-    signal: AbortSignal.timeout(timeoutMs)
+    signal
   });
   if (response.status === 401 || response.status === 403 || response.status === 429) {
     const error = new Error(`IMDb refused request (${response.status})`);
@@ -176,14 +178,16 @@ async function requestJson(fetchImpl, url, options, timeoutMs) {
   return response.json();
 }
 
-async function requestHtml(fetchImpl, url, timeoutMs) {
+async function requestHtml(fetchImpl, url, timeoutMs, externalSignal) {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
   const response = await fetchImpl(url, {
     headers: {
       "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36",
       "referer": "https://www.imdb.com/"
     },
     redirect: "follow",
-    signal: AbortSignal.timeout(timeoutMs)
+    signal
   });
   if (response.status === 401 || response.status === 403 || response.status === 429) {
     const error = new Error(`IMDb title page refused request (${response.status})`);
@@ -196,7 +200,7 @@ async function requestHtml(fetchImpl, url, timeoutMs) {
   return html;
 }
 
-export async function selectPlayback(video, fetchImpl) {
+export async function selectPlayback(video, fetchImpl, externalSignal) {
   // Strict verified-HD policy: only inspected 1080p+ renditions are eligible.
   // HLS master playlists are inspected before choice.
   const mp4 = selectMp4(video.encodings, 1080);
@@ -208,11 +212,12 @@ export async function selectPlayback(video, fetchImpl) {
     array.findIndex(other => other.url === item.url) === index
   ).slice(0, 2);
   const controller = new AbortController();
+  const hlsSignal = externalSignal ? AbortSignal.any([externalSignal, controller.signal]) : controller.signal;
   const timer = setTimeout(() => controller.abort(), 2000);
   try {
     for (const encoding of hls) {
       try {
-        const response = await fetchImpl(encoding.url, { signal: controller.signal });
+        const response = await fetchImpl(encoding.url, { signal: hlsSignal });
         if (!response.ok) continue;
         const manifest = await response.text();
         if (manifest.length > 256_000) continue;
@@ -234,7 +239,7 @@ export async function selectPlayback(video, fetchImpl) {
 export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = Date.now } = {}) {
   const backoff = createBackoff(now);
 
-  async function lookupApi(imdbId) {
+  async function lookupApi(imdbId, signal) {
     const payload = await requestJson(fetchImpl, ENDPOINT, {
       method: "POST",
       headers: {
@@ -246,17 +251,17 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
     return parseImdbGraphql(payload);
   }
 
-  async function lookupTitlePage(imdbId) {
+  async function lookupTitlePage(imdbId, signal) {
     const pageTimeoutMs = Math.max(250, Math.min(timeoutMs, TITLE_PAGE_BUDGET_MS));
     const videoTimeoutMs = Math.max(250, Math.min(timeoutMs, VIDEO_PAGE_BUDGET_MS));
-    const html = await requestHtml(fetchImpl, `https://www.imdb.com/title/${imdbId}/`, pageTimeoutMs);
+    const html = await requestHtml(fetchImpl, `https://www.imdb.com/title/${imdbId}/`, pageTimeoutMs, signal);
     const result = parseImdbTitlePage(html, imdbId);
     if (result.status !== "found") return result;
     if ((result.videos || [result.video]).some(video => video.encodings.length)) return result;
 
     // If IMDb exposes video IDs without inline encodings, inspect the first
     // candidate's public video page rather than discarding the whole title.
-    const videoHtml = await requestHtml(fetchImpl, `https://www.imdb.com/video/${result.video.id}/`, videoTimeoutMs);
+    const videoHtml = await requestHtml(fetchImpl, `https://www.imdb.com/video/${result.video.id}/`, videoTimeoutMs, signal);
     const videoPage = parseImdbVideoPage(videoHtml, result.video.id);
     return videoPage.status === "found"
       ? { ...videoPage, videos: [videoPage.video] }
@@ -266,7 +271,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
   return {
     name: "IMDb",
     timeoutMs: Math.min(timeoutMs + 400, 3000),
-    async resolve({ imdbId }) {
+    async resolve({ imdbId, signal }) {
       if (!/^tt\d+$/.test(imdbId)) return [];
       let result = { status: "pending" };
 
@@ -275,7 +280,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
       const apiAllowed = backoff.allowed();
       if (!apiAllowed) return [];
       try {
-        result = await lookupApi(imdbId);
+        result = await lookupApi(imdbId, signal);
         if (result.refused) backoff.refused();
         else if (result.status === "missing" || result.status === "found") backoff.succeeded();
       } catch (error) {
@@ -294,7 +299,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
       let usedTitlePage = false;
       if (result.status === "pending") {
         try {
-          result = await lookupTitlePage(imdbId);
+          result = await lookupTitlePage(imdbId, signal);
           usedTitlePage = true;
         } catch {
           return [];
@@ -304,7 +309,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
 
       const candidates = result.videos || (result.video ? [result.video] : []);
       const evaluate = async (video) => {
-        let selected = await selectPlayback(video, fetchImpl);
+        let selected = await selectPlayback(video, fetchImpl, signal);
         let ttl = selected ? cacheLifetimeForUrl(selected.url, now(), 1800) : 0;
         return { video, selected, ttl };
       };
@@ -314,7 +319,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
       // re-check the public title page once; it can expose a different video set.
       if (!usedTitlePage && !evaluated.some(item => item.selected && item.ttl >= 60 && item.selected.height >= 1080)) {
         try {
-          const pageResult = await lookupTitlePage(imdbId);
+          const pageResult = await lookupTitlePage(imdbId, signal);
           usedTitlePage = true;
           if (pageResult.status === "found") {
             const pageCandidates = pageResult.videos || (pageResult.video ? [pageResult.video] : []);
