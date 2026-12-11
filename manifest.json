@@ -2,9 +2,9 @@
   "id": "com.trailerflow.nuvio",
   "version": "0.1.0",
   "name": "TrailerFlow",
-  "description": "IMDb-first trailer discovery with TMDB fallback.",
+  "description": "Multi-ID trailer discovery with intelligent cross-provider quality ranking.",
   "types": ["movie", "series"],
-  "idPrefixes": ["tt"],
+  "idPrefixes": ["tt", "tmdb:", "tvdb:"],
   "resources": [
     {
       "name": "stream",
