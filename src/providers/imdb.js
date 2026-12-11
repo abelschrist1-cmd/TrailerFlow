@@ -79,7 +79,7 @@ export function parseImdbTitlePage(html, imdbId) {
     const videos = edges
       .slice(0, 8)
       .map(edge => parseVideoNode(edge?.node))
-      .filter(video => video && video.encodings.length);
+      .filter(Boolean);
     return videos.length ? { status: "found", video: videos[0], videos } : { status: "pending" };
   } catch {
     return { status: "pending" };
