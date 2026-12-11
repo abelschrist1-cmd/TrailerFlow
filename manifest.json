@@ -9,7 +9,7 @@
     {
       "name": "stream",
       "types": ["movie", "series"],
-      "idPrefixes": ["tt"]
+      "idPrefixes": ["tt", "tmdb:", "tvdb:"]
     }
   ],
   "catalogs": []
