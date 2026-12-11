@@ -16,7 +16,7 @@ export function inspectPlayerResponse(payload) {
     ...(Array.isArray(payload?.streamingData?.adaptiveFormats) ? payload.streamingData.adaptiveFormats : [])
   ];
   const heights = formats
-    .filter(format => /^video\//i.test(String(format?.mimeType || "")))
+    .filter(format => String(format?.mimeType || "").toLowerCase().startsWith("video/") && Boolean(format?.url || format?.signatureCipher || format?.cipher))
     .map(reportedHeight)
     .filter(height => Number.isFinite(height) && height >= 1080);
   const height = Math.max(0, ...heights);
