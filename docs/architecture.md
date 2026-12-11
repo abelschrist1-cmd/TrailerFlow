@@ -20,7 +20,7 @@ Provider resolution is sequential, never concurrent:
 3. If at least one eligible IMDb rendition exists, return IMDb only and stop.
 4. If IMDb is missing, inaccessible, too slow, or only exposes SD/480p/unknown formats, discard its candidates and query TMDB.
 5. TMDB returns associated YouTube Trailer/Teaser candidate IDs after filtering obvious fan edits/unrelated content and explicit SD/480p-or-lower labels.
-6. TMDB candidates do not require independent resolution verification. Unknown/unverified resolution is allowed; explicit SD, 480p/480i, 360p/360i, 240p and 144p labels are rejected. Available quality hints influence ranking only.
+6. TMDB candidates do not require independent resolution verification. Unknown/unverified resolution is allowed; explicit SD, 480p/480i, 360p/360i, 240p and 144p labels are rejected. A best-effort YouTube player inspection also rejects confirmed 480p-or-lower playback; inspection failures are fail-open and leave the candidate eligible. Available quality hints influence ranking only.
 7. No IMDb and TMDB candidates are ever mixed in one response.
 
 For direct TMDB/TVDB IDs, TMDB is used directly because no IMDb ID is available.
@@ -84,8 +84,8 @@ References: https://developer.themoviedb.org/docs/finding-data and https://devel
 
 - IMDb's GraphQL service is undocumented and may change or refuse requests.
 - IMDb public-page parsing cannot reproduce Arc's in-app WebView behavior against WAF/bot challenges.
-- TMDB's video list is a candidate index. Unlike IMDb, TMDB candidates do not require independent playback-resolution verification.
+- TMDB's video list is a candidate index. Unlike IMDb, TMDB candidates do not require independent 1080p verification. Best-effort YouTube inspection only rejects confirmed 480p-or-lower playback; unknown resolution is permitted.
 - A name-based TMDB quality label is only a ranking hint and is never represented as verified playback resolution.
-- YouTube player metadata is not queried for TMDB fallback, keeping the fallback permissive and avoiding unnecessary latency.
+- YouTube player metadata is queried with a short timeout only to detect confirmed SD/480p playback. Failure to inspect is not a rejection reason.
 - TMDB requires a user-provided API key.
 - The cache is process-local and resets on restart.
