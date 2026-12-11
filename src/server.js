@@ -29,6 +29,7 @@ function sendJson(res, data, maxAge = 300, status = 200) {
 }
 
 const server = createServer(async (req, res) => {
+  try {
   if (req.method === "OPTIONS") {
     res.writeHead(204, {
       "access-control-allow-origin": "*",
@@ -104,6 +105,11 @@ const server = createServer(async (req, res) => {
   });
 
   return sendJson(res, { streams: resolution.streams }, Math.min(resolution.cacheTtl, 300));
+  } catch (error) {
+    console.error("[request] " + (error?.message || "unexpected failure"));
+    if (!res.headersSent) return sendJson(res, { streams: [] }, 0, 500);
+    if (!res.writableEnded) res.end();
+  }
 });
 
 server.listen(config.port, () => {
