@@ -21,6 +21,16 @@ const TRAILER = /\bofficial\b.{0,32}\btrailer\b|\btrailer\b.{0,32}\bofficial\b|\
 const SEARCH_LIMIT = 12;
 const RESULT_LIMIT = 3;
 
+function withTimeout(promise, timeoutMs, label) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(label + " timed out after " + timeoutMs + "ms")), timeoutMs);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
+
 function trustedChannel(author, companies = []) {
   const channel = normalize(typeof author === "string" ? author : author?.name || "");
   if (!channel) return false;
@@ -166,10 +176,14 @@ export function createYouTubeProvider({
       + (year ? (movie ? "&year=" : "&first_air_date_year=") + encodeURIComponent(year) : "");
     const found = await tmdbFetch(path, tmdbApiKey, timeoutMs, fetchImpl);
     const results = movie ? found.results || [] : found.results || [];
-    const result = results.find(item => {
-      const date = movie ? item.release_date : item.first_air_date;
-      return !year || !date || date.slice(0, 4) === year;
-    }) || results[0];
+    const matchingYear = year
+      ? results.filter(item => {
+          const date = movie ? item.release_date : item.first_air_date;
+          return date?.slice(0, 4) === year;
+        })
+      : results;
+    const result = matchingYear.find(item => normalize(movie ? (item.title || item.original_title) : (item.name || item.original_name)) === normalize(title))
+      || matchingYear[0];
     if (!result?.id) return null;
     return resolveTitle({ tmdbId: String(result.id), type: movie ? "movie" : "series" });
   }
@@ -207,8 +221,11 @@ export function createYouTubeProvider({
       [target.title, "trailer"].join(" ")
     ])];
     diagnostics.searchQueries = queries.length;
+    diagnostics.searchedQueries = queries;
 
-    const settled = await Promise.allSettled(queries.map(query => client.search(query, { type: "video" })));
+    const settled = await Promise.allSettled(queries.map(query =>
+      withTimeout(client.search(query, { type: "video" }), timeoutMs, "YouTube search")
+    ));
     const videos = new Map();
     settled.forEach((result, index) => {
       if (result.status === "rejected") {
@@ -263,7 +280,7 @@ export function createYouTubeProvider({
     const inspected = await Promise.all(ranked.slice(0, SEARCH_LIMIT).map(async candidate => {
       const id = candidate.video.id;
       try {
-        const info = await client.getBasicInfo(id);
+        const info = await withTimeout(client.getBasicInfo(id), timeoutMs, "YouTube format inspection");
         const streamingData = info?.streaming_data;
         if (!streamingData) {
           diagnostics.rejected.formatUnavailable += 1;
