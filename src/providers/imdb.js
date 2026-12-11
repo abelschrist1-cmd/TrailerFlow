@@ -63,7 +63,7 @@ export function parseImdbGraphql(payload) {
   const videos = edges
     .slice(0, 8)
     .map(edge => parseVideoNode(edge?.node))
-    .filter(video => video && video.encodings.length);
+    .filter(Boolean);
   return videos.length ? { status: "found", video: videos[0], videos } : { status: "pending" };
 }
 
@@ -260,18 +260,22 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
     const html = await requestHtml(fetchImpl, `https://www.imdb.com/title/${imdbId}/`, TITLE_PAGE_BUDGET_MS);
     const result = parseImdbTitlePage(html, imdbId);
     if (result.status !== "found") return result;
-    if (result.video.encodings.length) return result;
+    if ((result.videos || [result.video]).some(video => video.encodings.length)) return result;
 
-    // Arc follows a primary video ID to its video page when inline encodings are absent.
+    // If IMDb exposes video IDs without inline encodings, inspect the first
+    // candidate's public video page rather than discarding the whole title.
     const videoHtml = await requestHtml(fetchImpl, `https://www.imdb.com/video/${result.video.id}/`, VIDEO_PAGE_BUDGET_MS);
-    return parseImdbVideoPage(videoHtml, result.video.id);
+    const videoPage = parseImdbVideoPage(videoHtml, result.video.id);
+    return videoPage.status === "found"
+      ? { ...videoPage, videos: [videoPage.video] }
+      : videoPage;
   }
 
   return {
     name: "IMDb",
     timeoutMs: 22_000,
     async resolve({ imdbId }) {
-      if (!/^tt\\d+$/.test(imdbId)) return [];
+      if (!/^tt\d+$/.test(imdbId)) return [];
       let result = { status: "pending" };
 
       // Query IMDb once for several primary videos instead of assuming its first
