@@ -1,8 +1,8 @@
 {
   "name": "trailerflow",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": false,
-  "description": "Strict 1080p+ original-trailer discovery and quality selection for Nuvio",
+  "description": "Verified 1080p-preferred original-trailer discovery with strict 720p fallback for Nuvio",
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {
