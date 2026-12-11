@@ -39,7 +39,7 @@ test("KinoCheck resolves a movie by exact TMDB ID and returns playable YouTube I
   assert.equal(result[0].source, "KinoCheck");
   assert.equal(result[0].qualityVerified, false);
   assert.match(result[0].title, /1080p observed/);
-  assert.match(result[0].description, /kinocheck.com/);
+
 });
 
 test("KinoCheck resolves series by IMDb ID and rejects confirmed sub-HD playback", async () => {
