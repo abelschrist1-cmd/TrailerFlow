@@ -20,6 +20,17 @@ test("no lower-quality or unknown-quality fallback is returned", () => {
   assert.deepEqual(ranked, []);
 });
 
+test("missing, undefined, and invalid resolution metadata are rejected", () => {
+  const ranked = rankCandidates([
+    { url: "https://cdn.test/missing.mp4" },
+    { url: "https://cdn.test/undefined.mp4", height: undefined },
+    { url: "https://cdn.test/invalid.mp4", height: "unknown" },
+    { url: "https://cdn.test/720.mp4", height: 720 },
+    { url: "https://cdn.test/1080.mp4", height: 1080 }
+  ]);
+  assert.deepEqual(ranked.map(item => item.height), [1080]);
+});
+
 test("official trailer breaks ties after verified resolution", () => {
   const ranked = rankCandidates([
     { ytId: "abcdefghijk", height: 1080, official: false, trailer: true },
