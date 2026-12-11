@@ -20,7 +20,7 @@ Provider resolution is sequential, never concurrent:
 3. If at least one eligible IMDb rendition exists, return IMDb only and stop.
 4. If IMDb is missing, inaccessible, too slow, or only exposes SD/480p/unknown formats, discard its candidates and query TMDB.
 5. TMDB returns associated YouTube Trailer/Teaser candidate IDs after filtering obvious fan edits/unrelated content and explicit SD/480p-or-lower labels.
-6. Each candidate is checked against YouTube player metadata. Only candidates with a reported video rendition at 1080p or higher are eligible; unknown quality is rejected.
+6. TMDB candidates do not require independent resolution verification. Unknown/unverified resolution is allowed; explicit SD, 480p/480i, 360p/360i, 240p and 144p labels are rejected. Available quality hints influence ranking only.
 7. No IMDb and TMDB candidates are ever mixed in one response.
 
 For direct TMDB/TVDB IDs, TMDB is used directly because no IMDb ID is available.
@@ -84,8 +84,8 @@ References: https://developer.themoviedb.org/docs/finding-data and https://devel
 
 - IMDb's GraphQL service is undocumented and may change or refuse requests.
 - IMDb public-page parsing cannot reproduce Arc's in-app WebView behavior against WAF/bot challenges.
-- TMDB's video list is only a candidate index; YouTube player metadata is required to verify a 1080p+ video rendition.
-- A name-based TMDB quality label is only a ranking hint and never qualifies a candidate without independent YouTube verification.
-- YouTube's player endpoint is undocumented and may change or refuse server-side requests. A 1080p+ rendition being available does not force the Nuvio player to select it if the device, network, or player policy adapts playback downward.
+- TMDB's video list is a candidate index. Unlike IMDb, TMDB candidates do not require independent playback-resolution verification.
+- A name-based TMDB quality label is only a ranking hint and is never represented as verified playback resolution.
+- YouTube player metadata is not queried for TMDB fallback, keeping the fallback permissive and avoiding unnecessary latency.
 - TMDB requires a user-provided API key.
 - The cache is process-local and resets on restart.
