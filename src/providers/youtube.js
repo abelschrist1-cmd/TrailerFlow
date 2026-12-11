@@ -18,7 +18,7 @@ function titleScore(title, target) {
 
 const REJECT = /reaction|review|explained|ending|recap|amv|fan.?made|gameplay|tribute|parody|compilation|\bedit(?:ed|s)?\b|concept trailer|honest trailer|breakdown|analysis|scene pack/i;
 const TRAILER = /\bofficial\b.{0,32}\btrailer\b|\btrailer\b.{0,32}\bofficial\b|\bofficial trailer\b/i;
-const SEARCH_LIMIT = 12;
+const SEARCH_LIMIT = 24;
 const RESULT_LIMIT = 3;
 
 function withTimeout(promise, timeoutMs, label) {
@@ -240,11 +240,22 @@ export function createYouTubeProvider({
       return { results: [], diagnostics };
     }
 
+    // Broaden discovery without relaxing acceptance rules. Generic search can
+    // bury distributor uploads, so include quality- and studio-targeted variants.
+    const companyQueries = (target.companies || [])
+      .filter(name => TRUSTED_DISTRIBUTORS.some(brand =>
+        normalize(name).includes(normalize(brand)) || normalize(brand).includes(normalize(name))
+      ))
+      .slice(0, 2)
+      .map(name => [target.title, name, "official trailer"].join(" "));
     const queries = [...new Set([
       [target.title, target.year, "official trailer"].filter(Boolean).join(" "),
       [target.title, "official trailer"].join(" "),
-      [target.title, "trailer"].join(" ")
-    ])];
+      [target.title, "trailer"].join(" "),
+      [target.title, "official trailer 1080p"].join(" "),
+      [target.title, "Aniplex USA official trailer"].join(" "),
+      ...companyQueries
+    ])].slice(0, 7);
     diagnostics.searchQueries = queries.length;
     diagnostics.searchedQueries = queries;
 
@@ -341,7 +352,16 @@ export function createYouTubeProvider({
           ? actualAuthor
           : actualAuthor?.name || candidate.channelName;
         const actualTrust = trustedChannel(actualAuthor, target.companies || []);
-        const actualOfficial = actualTrust.trusted || candidate.official;
+        // Re-check the channel returned by the format endpoint when present.
+        // If that endpoint omits author metadata, retain the already-trusted
+        // search-result identity; never override an explicitly untrusted author.
+        const hasActualAuthor = Boolean(
+          (typeof actualAuthor === "string" && actualAuthor.trim())
+          || (typeof actualAuthor === "object" && actualAuthor?.name)
+        );
+        const actualOfficial = hasActualAuthor
+          ? actualTrust.trusted
+          : candidate.official;
         if (REJECT.test(actualTitle) || titleScore(actualTitle, target.title) < 0.75
           || !TRAILER.test(actualTitle) || !actualOfficial) {
           diagnostics.rejected.titleOrTrailerMismatch += 1;

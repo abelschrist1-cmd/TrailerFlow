@@ -95,8 +95,8 @@ test("diagnostics identify successful stages and the selected fallback tier", as
   const provider = createYouTubeProvider({ clientFactory: async () => fakeClient({ height: 720 }) });
   const { results, diagnostics } = await provider.searchTitleDetailed({ title: "Signal", year: "2016" });
   assert.equal(results.length, 1);
-  assert.equal(diagnostics.searchQueries, 3);
-  assert.equal(diagnostics.successfulSearches, 3);
+  assert.equal(diagnostics.searchQueries, 5);
+  assert.equal(diagnostics.successfulSearches, 5);
   assert.equal(diagnostics.uniqueVideosFound, 1);
   assert.equal(diagnostics.titleTrailerMatches, 1);
   assert.equal(diagnostics.trustedChannelMatches, 1);
@@ -112,7 +112,7 @@ test("diagnostics expose YouTube search failures instead of silently returning a
   const { results, diagnostics } = await provider.searchTitleDetailed({ title: "Signal" });
   assert.deepEqual(results, []);
   assert.equal(diagnostics.searchFailure, true);
-  assert.equal(diagnostics.searchErrors.length, 2);
+  assert.equal(diagnostics.searchErrors.length, 4);
 });
 
 test("diagnostics count format-inspection failures", async () => {
@@ -240,4 +240,64 @@ test("format-unavailable diagnostics identify the candidate and player state", a
   assert.equal(diagnostics.formatUnavailableSamples[0].videoId, "formatmiss01");
   assert.equal(diagnostics.formatUnavailableSamples[0].playabilityStatus, "ERROR");
   assert.ok(diagnostics.formatUnavailableSamples[0].infoKeys.includes("playability_status"));
+});
+
+
+test("targeted distributor discovery finds an Aniplex USA 1080p upload missed by generic search", async () => {
+  const calls = [];
+  const unrelated = {
+    id: "unrelated001",
+    title: { text: "I Want to Eat Your Pancreas Official Trailer" },
+    author: { name: "Random Anime Uploads", is_verified: false }
+  };
+  const aniplex = {
+    id: "aniplex1080p",
+    title: { text: "I Want to Eat Your Pancreas Official Trailer" },
+    author: { name: "Aniplex USA", is_verified: false }
+  };
+  const client = {
+    async search(query) {
+      calls.push(query);
+      return { videos: query.includes("Aniplex USA") ? [aniplex] : [unrelated] };
+    },
+    async getBasicInfo(id) {
+      assert.equal(id, "aniplex1080p");
+      return {
+        basic_info: { title: "I Want to Eat Your Pancreas Official Trailer", author: { name: "Aniplex USA", is_verified: false } },
+        streaming_data: { adaptive_formats: [{ height: 1080, mime_type: "video/mp4" }] }
+      };
+    }
+  };
+  const provider = createYouTubeProvider({ clientFactory: async () => client });
+  const { results, diagnostics } = await provider.searchTitleDetailed({
+    title: "I Want to Eat Your Pancreas", year: "2018", type: "movie"
+  });
+  assert.ok(calls.some(query => query.includes("Aniplex USA")));
+  assert.ok(diagnostics.searchQueries > 3);
+  assert.equal(diagnostics.verified1080p, 1);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].ytId, "aniplex1080p");
+  assert.equal(results[0].height, 1080);
+});
+
+test("targeted discovery does not weaken the official-channel or HD requirements", async () => {
+  const client = {
+    async search(query) {
+      return { videos: [{
+        id: "untrusted1080",
+        title: { text: "I Want to Eat Your Pancreas Official Trailer" },
+        author: { name: "Random Uploads", is_verified: false }
+      }] };
+    },
+    async getBasicInfo() {
+      throw new Error("Untrusted candidate must never reach format inspection");
+    }
+  };
+  const provider = createYouTubeProvider({ clientFactory: async () => client });
+  const { results, diagnostics } = await provider.searchTitleDetailed({
+    title: "I Want to Eat Your Pancreas", year: "2018", type: "movie"
+  });
+  assert.deepEqual(results, []);
+  assert.equal(diagnostics.rejected.untrustedChannel, 1);
+  assert.equal(diagnostics.candidatesInspected, 0);
 });
