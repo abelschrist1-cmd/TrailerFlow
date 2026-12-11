@@ -89,7 +89,7 @@ export async function resolveTrailer({
           seenKino.add(key);
           return true;
         })
-        .slice(0, 4)
+        .slice(0, 1)
         .map(item => ({
           name: item.name || "TrailerFlow · KinoCheck",
           title: item.title || "KinoCheck · trailer",
@@ -126,7 +126,7 @@ export async function resolveTrailer({
         seen.add(key);
         return true;
       })
-      .slice(0, 4)
+      .slice(0, 1)
       .map(item => ({
         name: item.name || "TrailerFlow · TMDB",
         title: item.title || "TMDB trailer · resolution unverified",
