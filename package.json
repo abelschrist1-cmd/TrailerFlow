@@ -1,10 +1,12 @@
 {
   "name": "trailerflow",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": false,
-  "description": "IMDb-first trailer discovery addon for Nuvio",
+  "description": "Global YouTube trailer discovery and intelligent quality selection for Nuvio",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",

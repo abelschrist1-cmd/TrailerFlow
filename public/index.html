@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090b12"><title>TrailerFlow · Control Center</title>
+<style>
+:root{color-scheme:dark;--bg:#090b12;--panel:#111522;--panel2:#171d2d;--line:#262e43;--muted:#9ba6bc;--text:#f4f6fb;--accent:#8a7cff;--cyan:#69d8e8}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 75% -15%,#292452 0,transparent 42%),var(--bg);color:var(--text);font:15px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
+main{width:min(1080px,calc(100% - 36px));margin:0 auto;padding:42px 0 70px}.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:58px}.brand{display:flex;align-items:center;gap:12px;font-weight:750;letter-spacing:-.04em;font-size:19px}.mark{width:38px;height:38px;border-radius:12px;background:linear-gradient(145deg,#9b8cff,#5d4ce0);display:grid;place-items:center;box-shadow:0 8px 30px #6858ff44}.mark svg{width:19px}.pill{border:1px solid var(--line);border-radius:999px;padding:7px 12px;color:var(--muted);font-size:12px}.hero{max-width:760px;margin-bottom:30px}.eyebrow{color:var(--cyan);font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}.hero h1{font-size:clamp(38px,7vw,68px);line-height:1.02;letter-spacing:-.065em;margin:12px 0 16px}.hero p{color:var(--muted);font-size:17px;max-width:650px;margin:0}.grid{display:grid;grid-template-columns:1.2fr .8fr;gap:16px;margin-top:30px}.panel{background:linear-gradient(155deg,#151b2a,#101522);border:1px solid var(--line);border-radius:20px;padding:23px;box-shadow:0 20px 60px #0002}.panel h2{font-size:17px;letter-spacing:-.02em;margin:0 0 6px}.sub{color:var(--muted);font-size:13px;margin:0 0 20px}.status{display:flex;justify-content:space-between;align-items:center;padding:13px 0;border-top:1px solid #252c3e}.status:first-of-type{border-top:0}.status small{display:block;color:var(--muted);font-size:12px}.state{font-size:12px;border-radius:999px;padding:5px 9px;background:#282c3a;color:#c6cce0}.state.ok{background:#12352f;color:#8ce4c5}.search{display:flex;gap:9px;margin-top:15px}.search input{min-width:0;flex:1;background:#0b101b;border:1px solid #343d55;color:var(--text);border-radius:12px;padding:13px 14px;font:inherit;outline:none}.search input:focus{border-color:var(--accent)}button{border:0;border-radius:12px;padding:0 18px;background:linear-gradient(135deg,#9688ff,#6554df);color:white;font-weight:700;font:inherit;cursor:pointer}button:disabled{opacity:.55;cursor:wait}.results{margin-top:15px;display:grid;gap:9px}.result{padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#0d1220}.result strong{display:block;font-size:13px}.result span{font-size:12px;color:var(--muted)}.steps{display:grid;gap:13px}.step{display:flex;gap:12px;align-items:flex-start}.num{flex:none;width:25px;height:25px;border:1px solid #514b8c;color:#b9b1ff;border-radius:8px;display:grid;place-items:center;font-size:12px;font-weight:700}.step p{margin:0;color:var(--muted);font-size:13px}.step b{color:var(--text)}code{color:#c6c0ff;background:#0a0e18;padding:2px 5px;border-radius:5px;font-size:12px}.note{margin-top:17px;padding:13px 14px;background:#171b2b;border:1px solid #34304f;border-radius:12px;color:#b7bfd2;font-size:12px}.foot{margin-top:22px;color:#69748a;font-size:12px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}a{color:#b9b1ff;text-decoration:none}a:hover{text-decoration:underline}
+@media(max-width:720px){main{padding-top:25px}.top{margin-bottom:42px}.grid{grid-template-columns:1fr}.panel{padding:19px}.search{flex-direction:column}.search button{padding:12px}}
+</style>
+</head>
+<body><main>
+<header class="top"><div class="brand"><div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2"><path d="m8 5 11 7-11 7z"/></svg></div>TrailerFlow</div><span class="pill" id="health">Checking service…</span></header>
+<section class="hero"><div class="eyebrow">Control Center · Nuvio Addon</div><h1>Every title deserves<br>its trailer.</h1><p>TrailerFlow searches across trailer sources, compares candidates and prioritizes the strongest available playback quality — while keeping AIOMetadata in control of your metadata.</p></section>
+<div class="grid">
+<section class="panel"><h2>Global YouTube search</h2><p class="sub">Test the title-aware discovery engine. Results are filtered for embeddable, public trailer videos.</p>
+<form class="search" id="searchForm"><input id="title" placeholder="Search a title, e.g. Signal (2016)" autocomplete="off" required><button id="searchButton">Find trailers</button></form><div class="results" id="results" aria-live="polite"></div>
+<div class="note">YouTube's public API exposes an HD flag, not a guaranteed 1080p rendition. TrailerFlow will never mislabel that flag as verified 1080p. Verified 1080p+ sources rank first; YouTube HD search is a clearly marked fallback.</div>
+</section>
+<section class="panel"><h2>Provider health</h2><p class="sub">Keys stay on the server. This page never displays or stores secrets.</p>
+<div class="status"><div><b>IMDb resolver</b><small>Playback rendition inspection</small></div><span class="state ok">Available</span></div>
+<div class="status"><div><b>TMDB</b><small>Title identity + video fallback</small></div><span class="state" id="tmdbState">Checking</span></div>
+<div class="status"><div><b>YouTube Data API</b><small>Global trailer discovery</small></div><span class="state" id="youtubeState">Checking</span></div>
+<div class="status"><div><b>AIOMetadata</b><small>Manifest + stream compatibility</small></div><span class="state ok">Protocol ready</span></div>
+</section>
+<section class="panel"><h2>Connect your providers</h2><p class="sub">Add keys as private environment variables in your Render service. Never paste API keys into the AIOMetadata addon URL or a public JSON file.</p>
+<div class="steps">
+<div class="step"><span class="num">1</span><p><b>Open Render</b><br>Dashboard → trailerflow → Environment.</p></div>
+<div class="step"><span class="num">2</span><p><b>Add TMDB_API_KEY</b><br>Required for mapping IMDb IDs to titles and TMDB trailer discovery.</p></div>
+<div class="step"><span class="num">3</span><p><b>Add YOUTUBE_API_KEY</b><br>Enables global title-aware YouTube search. Restrict the key to YouTube Data API v3 where possible.</p></div>
+<div class="step"><span class="num">4</span><p><b>Save and redeploy</b><br>Render restarts TrailerFlow with the new private settings.</p></div>
+</div><div class="note">A TVDB key is not currently required: TrailerFlow maps TVDB IDs through TMDB when a caller supplies them. AIOMetadata's current integration sends an IMDb ID, so a TVDB key alone would not improve its lookup path.</div>
+</section>
+<section class="panel"><h2>Install in AIOMetadata</h2><p class="sub">No custom JSON or exposed credentials required.</p>
+<div class="steps">
+<div class="step"><span class="num">1</span><p><b>Manifest URL</b><br><code>https://trailerflow.onrender.com/manifest.json</code></p></div>
+<div class="step"><span class="num">2</span><p><b>AIOMetadata → Providers → Trailers</b><br>Choose Addon and paste the manifest URL.</p></div>
+<div class="step"><span class="num">3</span><p><b>Keep your metadata providers</b><br>TrailerFlow returns standard <code>streams</code> with <code>ytId</code> or direct video URLs.</p></div>
+</div></section>
+</div>
+<footer class="foot"><span>TrailerFlow · Built for Nuvio</span><span><a href="/manifest.json">Manifest</a> · <a href="/api/status">Service status</a></span></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+async function loadStatus(){try{const r=await fetch('/api/status');const s=await r.json();$('health').textContent=s.ok?'Service online':'Service degraded';$('tmdbState').textContent=s.providers.tmdb?'Configured':'Needs API key';$('tmdbState').className='state'+(s.providers.tmdb?' ok':'');$('youtubeState').textContent=s.providers.youtube?('Configured · '+s.youtubeQuota.remaining+'/'+s.youtubeQuota.limit+' left today'):'Needs API key';$('youtubeState').className='state'+(s.providers.youtube?' ok':'')}catch{$('health').textContent='Status unavailable'}}
+$('searchForm').addEventListener('submit',async e=>{e.preventDefault();const title=$('title').value.trim();if(!title)return;const button=$('searchButton');button.disabled=true;button.textContent='Searching…';$('results').innerHTML='<div class="result"><span>Searching worldwide sources…</span></div>';try{const r=await fetch('/api/search?title='+encodeURIComponent(title));const data=await r.json();if(!r.ok||data.error)throw new Error(data.error||'Search failed');$('results').innerHTML=data.results.length?data.results.map(item=>'<div class="result"><strong>'+escapeHtml(item.title)+'</strong><span>'+escapeHtml(item.channel)+' · '+escapeHtml(item.quality)+' · <a target="_blank" rel="noopener" href="'+escapeHtml(item.url)+'">Open on YouTube</a></span></div>').join(''):'<div class="result"><span>No matching embeddable public trailer found. Check provider keys or try the original title.</span></div>'}catch(err){$('results').innerHTML='<div class="result"><span>'+escapeHtml(err.message)+'</span></div>'}finally{button.disabled=false;button.textContent='Find trailers'}});
+function escapeHtml(value){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+loadStatus();
+</script></body></html>

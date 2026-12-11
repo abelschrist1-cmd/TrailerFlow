@@ -20,6 +20,16 @@ TrailerFlow is designed to sit behind AIOMetadata's existing trailer-addon integ
 
 The AIOMetadata integration currently supplies an IMDb ID to the trailer addon; it does not send every metadata-provider ID as a bundle. TrailerFlow uses that IMDb ID to discover IMDb candidates and map the title through TMDB. Direct TMDB and TVDB IDs are also supported when another client calls TrailerFlow directly.
 
+## Global YouTube discovery
+
+When `YOUTUBE_API_KEY` is configured, TrailerFlow also resolves the supplied IMDb/TMDB/TVDB identity to a title through TMDB and searches YouTube worldwide using the title, release year, and trailer intent. It uses a configurable per-instance daily search budget (80 searches by default to protect the standard YouTube API quota), and requests embeddable, syndicated, public HD videos; checks video details and duration; removes obvious reactions, reviews, AMVs, recaps, and unrelated clips; then ranks title relevance and official-channel/title signals. Results are returned to AIOMetadata using its existing `ytId` stream field.
+
+The Control Center at `/` provides provider health, a manual title-search test, setup guidance, and the AIOMetadata manifest URL. `/api/status` exposes only whether providers are configured; it never returns secrets. `/api/search?title=...` is a diagnostic search endpoint and is not required for AIOMetadata playback.
+
+**YouTube quality limitation:** YouTube Data API exposes `videoDefinition=high`, not a guaranteed 1080p rendition. TrailerFlow therefore marks these candidates as HD with resolution unverified and keeps them as fallbacks. Verified IMDb 1080p/1440p/4K playback candidates remain preferred. It does not invent a 1080p label or upscale YouTube video.
+
+The setup page intentionally does not collect or persist API secrets. Add `TMDB_API_KEY` and `YOUTUBE_API_KEY` as private Render environment variables; never paste keys into AIOMetadata JSON or a public manifest. A TVDB key is not currently used: TVDB IDs are mapped through TMDB when provided. AIOMetadata's current integration sends an IMDb ID, so the TVDB key would not improve that path.
+
 ## Intelligent resolution engine
 
 TrailerFlow acts as the resolution and selection engine while AIOMetadata remains the metadata and integration layer.
@@ -69,6 +79,7 @@ Nuvio's protocol documents ytId, but a recent app issue reports that ytId-only s
 - IMDb GraphQL multi-video lookup (up to eight primary candidates) and public-page fallback.
 - MP4/HLS quality selection, global cross-provider ranking, and signed-URL-aware caching.
 - TMDB IMDb-ID mapping and YouTube fallback.
+- Global YouTube search provider and responsive Control Center with secret-safe provider diagnostics.
 - AIOMetadata-compatible stream response and bounded resolution deadline.
 - CORS, provider timeouts, in-memory cache, Dockerfile, and Node test suite.
 - No catalog or metadata resources; TrailerFlow does not compete with metadata addons.
@@ -76,13 +87,14 @@ Nuvio's protocol documents ytId, but a recent app issue reports that ytId-only s
 ## Requirements
 
 - Node.js 20+
-- TMDB API key (optional; required only for the fallback)
+- TMDB API key (required for ID-to-title mapping and TMDB fallback)
+- YouTube Data API v3 key (optional; enables global title-based search)
 
 ## Run locally
 
     npm install
     cp .env.example .env
-    # Add TMDB_API_KEY to .env if you want TMDB fallback
+    # Add TMDB_API_KEY and YOUTUBE_API_KEY to .env to enable metadata mapping and global YouTube search
     npm start
 
 Open http://localhost:7000/manifest.json.
@@ -101,6 +113,8 @@ Deploy the service to an HTTPS host, then add its manifest URL in Settings → C
 |---|---:|---|
 | PORT | 7000 | HTTP port |
 | TMDB_API_KEY | — | TMDB v3 API key |
+| YOUTUBE_API_KEY | — | YouTube Data API v3 key for global title search |
+| YOUTUBE_DAILY_SEARCH_LIMIT | 80 | Per-instance daily search.list budget (keeps default Google quota safe) |
 | REQUEST_TIMEOUT_MS | 6500 | Per-request TMDB timeout |
 | RESOLUTION_TIMEOUT_MS | 4800 | Total per-provider deadline; kept below AIOMetadata's documented 6-second default |
 | CACHE_TTL_SECONDS | 21600 | Default successful-result cache duration |
