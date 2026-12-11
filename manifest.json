@@ -1,8 +1,8 @@
 {
   "id": "com.trailerflow.nuvio",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "name": "TrailerFlow",
-  "description": "IMDb-first trailers with KinoCheck HD discovery and smartly ranked TMDB fallback.",
+  "description": "Sequential single-trailer playback with exact-ID KinoCheck discovery and verified-HD IMDb priority.",
   "types": ["movie", "series"],
   "idPrefixes": ["tt", "tmdb:", "tvdb:"],
   "resources": [
