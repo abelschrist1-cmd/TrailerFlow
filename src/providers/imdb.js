@@ -114,7 +114,6 @@ export function highestHlsHeight(manifest) {
   }
   return highest;
 }
-
 export function selectMp4(encodings, minimumHeight = 720) {
   return encodings.filter(item => item.mp4 && item.height >= minimumHeight)
     .sort((a, b) => b.height - a.height)[0] || null;
@@ -198,13 +197,13 @@ async function requestHtml(fetchImpl, url, timeoutMs) {
 }
 
 export async function selectPlayback(video, fetchImpl) {
+  // 720p is the absolute floor. Never use SD, even if it is the only
+  // encoding IMDb exposes. HLS master playlists are inspected before choice.
   const mp4 = selectMp4(video.encodings, 720);
-  // Arc skips manifest inspection when it already has a progressive 4K file.
   if (mp4 && mp4.height >= 2160) return mp4;
 
   let best = mp4;
   let bestHeight = mp4?.height || 0;
-  let complete = true;
   const hls = video.encodings.filter(item => item.hls).filter((item,index,array) =>
     array.findIndex(other => other.url === item.url) === index
   ).slice(0, 2);
@@ -214,31 +213,22 @@ export async function selectPlayback(video, fetchImpl) {
     for (const encoding of hls) {
       try {
         const response = await fetchImpl(encoding.url, { signal: controller.signal });
-        if (!response.ok) { complete = false; continue; }
+        if (!response.ok) continue;
         const manifest = await response.text();
-        if (manifest.length > 256_000) { complete = false; continue; }
+        if (manifest.length > 256_000) continue;
         const height = highestHlsHeight(manifest);
-        if (height === 0) { complete = false; continue; }
-        // Keep the master URL so any separate audio rendition remains available.
         if (height >= 720 && height > bestHeight) {
           best = { ...encoding, height };
           bestHeight = height;
         }
       } catch {
-        complete = false;
+        // Ignore this manifest; only a separately verified MP4 may survive.
       }
     }
   } finally {
     clearTimeout(timer);
   }
-  if (best) return best;
-
-  // SD is eligible only after all HD candidates were conclusively inspected.
-  if (complete) {
-    return video.encodings.filter(item => item.mp4 && item.height > 0 && item.height < 720)
-      .sort((a, b) => b.height - a.height)[0] || null;
-  }
-  return null;
+  return best;
 }
 
 export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = Date.now } = {}) {
@@ -349,8 +339,8 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
           source: "IMDb",
           height,
           cacheTtlSeconds: Math.min(ttl, height < 1080 ? 300 : 1800),
-          // 1080p is the target. 720p is retained only if no better provider
-          // result exists; SD remains the final emergency fallback.
+          // Verified 720p is retained only when no 1080p+ candidate wins.
+          qualityVerified: true,
           fallback: height < 1080
         };
       });

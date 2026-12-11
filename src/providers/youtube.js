@@ -6,17 +6,30 @@ function normalize(value = "") {
 }
 
 function titleScore(title, target) {
-  const a = normalize(title);
-  const b = normalize(target);
-  if (!a || !b) return 0;
-  if (a === b || a.startsWith(b + " ")) return 1;
-  const tokens = b.split(" ").filter(token => token.length > 1);
+  const candidate = normalize(title);
+  const expected = normalize(target);
+  if (!candidate || !expected) return 0;
+  if (candidate === expected || candidate.startsWith(expected + " ")) return 1;
+  const tokens = expected.split(" ").filter(token => token.length > 1);
   if (!tokens.length) return 0;
-  return tokens.filter(token => a.split(" ").includes(token)).length / tokens.length;
+  const candidateTokens = new Set(candidate.split(" "));
+  return tokens.filter(token => candidateTokens.has(token)).length / tokens.length;
 }
 
-const REJECT = /reaction|review|explained|ending|recap|amv|fan.?made|gameplay|tribute|parody|compilation|edit|concept trailer|honest trailer|breakdown|analysis/i;
-const TRAILER = /\bofficial\b.*\btrailer\b|\btrailer\b.*\bofficial\b|\bofficial trailer\b/i;
+const REJECT = /reaction|review|explained|ending|recap|amv|fan.?made|gameplay|tribute|parody|compilation|\bedit(?:ed|s)?\b|concept trailer|honest trailer|breakdown|analysis|scene pack/i;
+const TRAILER = /\bofficial\b.{0,32}\btrailer\b|\btrailer\b.{0,32}\bofficial\b|\bofficial trailer\b/i;
+const SEARCH_LIMIT = 12;
+const RESULT_LIMIT = 3;
+
+function withTimeout(promise, timeoutMs, label) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(label + " timed out after " + timeoutMs + "ms")), timeoutMs);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
 
 function trustedChannel(author, companies = []) {
   const channel = normalize(typeof author === "string" ? author : author?.name || "");
@@ -25,11 +38,11 @@ function trustedChannel(author, companies = []) {
   if (/\bofficial\b/.test(channel)) return true;
   return companies.some(name => {
     const company = normalize(name);
-    return company.length >= 4 && (channel.includes(company) || company.includes(channel));
+    return company.length >= 4 && channel.includes(company);
   });
 }
 
-export function rankYouTubeSearchResults(videos, targetTitle, companies = [], limit = 12) {
+export function rankYouTubeSearchResults(videos, targetTitle, companies = [], limit = SEARCH_LIMIT) {
   return (videos || []).map(video => {
     const title = video.title?.text || video.title || "";
     const author = video.author || video.owner || null;
@@ -42,89 +55,267 @@ export function rankYouTubeSearchResults(videos, targetTitle, companies = [], li
   }).filter(Boolean).sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
-export function has1080pFormat(streamingData) {
+export function formatHeight(format = {}) {
+  const label = format.quality_label || format.qualityLabel || "";
+  const fromLabel = Number(/\b(\d{3,4})p\b/i.exec(String(label))?.[1]) || 0;
+  const height = Number(format.height) || fromLabel;
+  const mime = String(format.mime_type || format.mimeType || "").toLowerCase();
+  if (mime && !mime.includes("video")) return 0;
+  return Number.isFinite(height) ? height : 0;
+}
+
+export function highestVerifiedHeight(streamingData) {
   const formats = [
     ...(streamingData?.formats || []),
     ...(streamingData?.adaptive_formats || [])
   ];
-  return formats.some(format => {
-    const mime = String(format.mime_type || format.mimeType || "").toLowerCase();
-    const height = Number(format.height) || Number(/\b(\d{3,4})p\b/i.exec(format.quality_label || format.qualityLabel || "")?.[1]) || 0;
-    return height >= 1080 && (!mime || mime.includes("video"));
-  });
+  return formats.reduce((highest, format) => Math.max(highest, formatHeight(format)), 0);
+}
+
+export function has1080pFormat(streamingData) {
+  return highestVerifiedHeight(streamingData) >= 1080;
+}
+
+export function has720pFormat(streamingData) {
+  const height = highestVerifiedHeight(streamingData);
+  return height >= 720;
 }
 
 async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl) {
-  const url = new URL(`https://api.themoviedb.org/3${path}`);
+  const url = new URL("https://api.themoviedb.org/3" + path);
   url.searchParams.set("api_key", apiKey);
   const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
-  if (!response.ok) throw new Error(`TMDB responded ${response.status}`);
+  if (!response.ok) throw new Error("TMDB responded " + response.status);
   return response.json();
+}
+
+function emptyDiagnostics(title, year, type) {
+  return {
+    query: { title, year: year || null, type },
+    identityResolved: false,
+    canonicalTitle: null,
+    productionCompanyCount: 0,
+    searchQueries: 0,
+    successfulSearches: 0,
+    searchErrors: [],
+    youtubeVideosFound: 0,
+    uniqueVideosFound: 0,
+    titleTrailerMatches: 0,
+    trustedChannelMatches: 0,
+    candidatesInspected: 0,
+    formatInspectionSucceeded: 0,
+    verified1080p: 0,
+    verified720p: 0,
+    rejected: {
+      titleOrTrailerMismatch: 0,
+      untrustedChannel: 0,
+      formatUnavailable: 0,
+      below720p: 0,
+      inspectionError: 0
+    },
+    returnedQuality: null
+  };
 }
 
 export function createYouTubeProvider({
   tmdbApiKey,
-  timeoutMs = 4200,
+  timeoutMs = 6500,
   fetchImpl = fetch,
-  clientFactory = () => Innertube.create({ cache: new UniversalCache(false), generate_session_locally: true })
+  clientFactory = () => Innertube.create({
+    cache: new UniversalCache(false),
+    generate_session_locally: true
+  })
 } = {}) {
   let clientPromise;
   async function getClient() {
-    clientPromise ||= clientFactory();
+    clientPromise ||= Promise.resolve().then(clientFactory).catch(error => {
+      clientPromise = undefined;
+      throw error;
+    });
     return clientPromise;
   }
 
   async function resolveTitle(parsed) {
     if (!tmdbApiKey) return null;
     let entity = null;
-    let movie = parsed.type === "movie";
+    const movie = parsed.type === "movie";
     if (parsed.tmdbId) {
       entity = { id: parsed.tmdbId };
     } else {
       const externalId = parsed.imdbId || parsed.tvdbId;
       const source = parsed.imdbId ? "imdb_id" : parsed.tvdbId ? "tvdb_id" : null;
       if (!externalId || !source) return null;
-      const found = await tmdbFetch(`/find/${encodeURIComponent(externalId)}?external_source=${source}`, tmdbApiKey, timeoutMs, fetchImpl);
+      const found = await tmdbFetch(
+        "/find/" + encodeURIComponent(externalId) + "?external_source=" + source,
+        tmdbApiKey, timeoutMs, fetchImpl
+      );
       const result = movie ? found.movie_results?.[0] : found.tv_results?.[0];
       if (!result) return null;
       entity = { id: result.id };
     }
-    const metadata = await tmdbFetch(`/${movie ? "movie" : "tv"}/${entity.id}`, tmdbApiKey, timeoutMs, fetchImpl);
-    const title = movie ? metadata.title || metadata.original_title : metadata.name || metadata.original_name;
+    const metadata = await tmdbFetch("/" + (movie ? "movie" : "tv") + "/" + entity.id, tmdbApiKey, timeoutMs, fetchImpl);
+    const title = movie
+      ? metadata.title || metadata.original_title
+      : metadata.name || metadata.original_name;
     const date = movie ? metadata.release_date : metadata.first_air_date;
     if (!title) return null;
     const companies = [
       ...(metadata.production_companies || []).map(item => item.name),
       ...(metadata.networks || []).map(item => item.name)
     ].filter(Boolean);
-    return { title, year: date?.slice(0, 4) || "", type: movie ? "movie" : "series", companies };
+    return {
+      title,
+      year: date?.slice(0, 4) || "",
+      type: movie ? "movie" : "series",
+      companies
+    };
   }
 
-  async function searchTitle({ title, year = "", companies = [] }) {
-    if (!title) return [];
-    const client = await getClient();
-    const query = [title, year, "official trailer"].filter(Boolean).join(" ");
-    const search = await client.search(query, { type: "video" });
-    const ranked = rankYouTubeSearchResults(search?.videos || [], title, companies, 12);
-    const inspected = await Promise.all(ranked.slice(0, 8).map(async candidate => {
-      const id = candidate.video.id;
-      if (!id) return null;
+  async function resolveManualIdentity({ title, year = "", type = "movie" }) {
+    if (!tmdbApiKey) return null;
+    const movie = type !== "series";
+    const path = "/search/" + (movie ? "movie" : "tv")
+      + "?query=" + encodeURIComponent(title)
+      + (year ? (movie ? "&year=" : "&first_air_date_year=") + encodeURIComponent(year) : "");
+    const found = await tmdbFetch(path, tmdbApiKey, timeoutMs, fetchImpl);
+    const results = movie ? found.results || [] : found.results || [];
+    const matchingYear = year
+      ? results.filter(item => {
+          const date = movie ? item.release_date : item.first_air_date;
+          return date?.slice(0, 4) === year;
+        })
+      : results;
+    const result = matchingYear.find(item => normalize(movie ? (item.title || item.original_title) : (item.name || item.original_name)) === normalize(title))
+      || matchingYear[0];
+    if (!result?.id) return null;
+    return resolveTitle({ tmdbId: String(result.id), type: movie ? "movie" : "series" });
+  }
+
+  async function searchTitleDetailed({ title, year = "", type = "movie", companies = [] }) {
+    const diagnostics = emptyDiagnostics(title, year, type);
+    if (!title) return { results: [], diagnostics };
+
+    let target = { title, year, type, companies };
+    if (!companies.length && tmdbApiKey) {
       try {
-        const info = await client.getBasicInfo(id);
+        const identity = await resolveManualIdentity({ title, year, type });
+        if (identity) {
+          target = identity;
+          diagnostics.identityResolved = true;
+          diagnostics.canonicalTitle = identity.title;
+          diagnostics.productionCompanyCount = identity.companies.length;
+        }
+      } catch (error) {
+        diagnostics.identityError = String(error?.message || error).slice(0, 180);
+      }
+    }
+
+    let client;
+    try {
+      client = await getClient();
+    } catch (error) {
+      diagnostics.clientError = String(error?.message || error).slice(0, 180);
+      return { results: [], diagnostics };
+    }
+
+    const queries = [...new Set([
+      [target.title, target.year, "official trailer"].filter(Boolean).join(" "),
+      [target.title, "official trailer"].join(" "),
+      [target.title, "trailer"].join(" ")
+    ])];
+    diagnostics.searchQueries = queries.length;
+    diagnostics.searchedQueries = queries;
+
+    const settled = await Promise.allSettled(queries.map(query =>
+      withTimeout(Promise.resolve().then(() => client.search(query, { type: "video" })), timeoutMs, "YouTube search")
+    ));
+    const videos = new Map();
+    settled.forEach((result, index) => {
+      if (result.status === "rejected") {
+        diagnostics.searchErrors.push({
+          query: queries[index],
+          message: String(result.reason?.message || result.reason).slice(0, 180)
+        });
+        return;
+      }
+      diagnostics.successfulSearches += 1;
+      const list = result.value?.videos || [];
+      diagnostics.youtubeVideosFound += list.length;
+      for (const video of list) {
+        const id = video?.id;
+        if (id && !videos.has(id)) videos.set(id, video);
+      }
+    });
+    diagnostics.uniqueVideosFound = videos.size;
+
+    if (!videos.size && diagnostics.searchErrors.length === queries.length) {
+      diagnostics.searchFailure = true;
+      return { results: [], diagnostics };
+    }
+
+    const ranked = [];
+    for (const video of videos.values()) {
+      const videoTitle = video.title?.text || video.title || "";
+      const author = video.author || video.owner || null;
+      const score = titleScore(videoTitle, target.title);
+      const trailerSignal = TRAILER.test(videoTitle);
+      if (REJECT.test(videoTitle) || score < 0.75 || !trailerSignal) {
+        diagnostics.rejected.titleOrTrailerMismatch += 1;
+        continue;
+      }
+      diagnostics.titleTrailerMatches += 1;
+      const official = trustedChannel(author, target.companies || []);
+      if (!official) {
+        diagnostics.rejected.untrustedChannel += 1;
+        continue;
+      }
+      diagnostics.trustedChannelMatches += 1;
+      ranked.push({
+        video,
+        score: score + 0.12,
+        channelName: typeof author === "string" ? author : author?.name || "",
+        official
+      });
+    }
+    ranked.sort((a, b) => b.score - a.score);
+    diagnostics.candidatesInspected = Math.min(ranked.length, SEARCH_LIMIT);
+
+    const inspected = await Promise.all(ranked.slice(0, SEARCH_LIMIT).map(async candidate => {
+      const id = candidate.video.id;
+      try {
+        const info = await withTimeout(client.getBasicInfo(id), timeoutMs, "YouTube format inspection");
+        const streamingData = info?.streaming_data;
+        if (!streamingData) {
+          diagnostics.rejected.formatUnavailable += 1;
+          return null;
+        }
+        diagnostics.formatInspectionSucceeded += 1;
+        const height = highestVerifiedHeight(streamingData);
+        if (height < 720) {
+          diagnostics.rejected.below720p += 1;
+          return null;
+        }
+
         const basic = info?.basic_info || {};
         const actualTitle = basic.title || candidate.video.title?.text || candidate.video.title || "";
         const actualAuthor = basic.author || candidate.video.author || null;
-        const actualChannel = typeof actualAuthor === "string" ? actualAuthor : actualAuthor?.name || candidate.channelName;
-        const actualOfficial = trustedChannel(actualAuthor, companies) || candidate.official;
-        if (REJECT.test(actualTitle) || titleScore(actualTitle, title) < 0.75 || !TRAILER.test(actualTitle) || !actualOfficial) return null;
-        if (!has1080pFormat(info?.streaming_data)) return null;
-        const height = Math.max(1080, ...[
-          ...(info.streaming_data?.formats || []),
-          ...(info.streaming_data?.adaptive_formats || [])
-        ].map(format => Number(format.height) || 0));
+        const actualChannel = typeof actualAuthor === "string"
+          ? actualAuthor
+          : actualAuthor?.name || candidate.channelName;
+        const actualOfficial = trustedChannel(actualAuthor, target.companies || []) || candidate.official;
+        if (REJECT.test(actualTitle) || titleScore(actualTitle, target.title) < 0.75
+          || !TRAILER.test(actualTitle) || !actualOfficial) {
+          diagnostics.rejected.titleOrTrailerMismatch += 1;
+          return null;
+        }
+
+        const quality = height >= 1080 ? "1080p+" : "720p";
+        if (height >= 1080) diagnostics.verified1080p += 1;
+        else diagnostics.verified720p += 1;
+
         return {
           name: "TrailerFlow · Verified YouTube",
-          title: `1080p+ verified · ${actualTitle}`,
+          title: quality + " verified · " + actualTitle,
           videoTitle: actualTitle,
           channel: actualChannel || "YouTube",
           ytId: id,
@@ -132,25 +323,43 @@ export function createYouTubeProvider({
           type: "Trailer",
           official: true,
           height,
-          quality: "1080p-verified-available",
-          fallback: false
+          quality: height >= 1080 ? "1080p-verified-available" : "720p-verified-fallback",
+          qualityVerified: true,
+          fallback: height < 1080
         };
-      } catch {
-        // A candidate with inaccessible or uninspectable format metadata is not eligible.
+      } catch (error) {
+        diagnostics.rejected.inspectionError += 1;
         return null;
       }
     }));
-    return inspected.filter(Boolean).slice(0, 3);
+
+    const valid = inspected.filter(Boolean);
+    const has1080 = valid.some(item => item.height >= 1080);
+    const preferred = has1080
+      ? valid.filter(item => item.height >= 1080)
+      : valid.filter(item => item.height >= 720 && item.height < 1080);
+    preferred.sort((a, b) =>
+      b.height - a.height ||
+      Number(b.official === true) - Number(a.official === true)
+    );
+    const results = preferred.slice(0, RESULT_LIMIT);
+    diagnostics.returnedQuality = results.length
+      ? (has1080 ? "1080p+" : "720p-fallback")
+      : null;
+    return { results, diagnostics };
   }
 
   return {
     name: "YouTube Search",
     timeoutMs,
-    searchTitle,
+    async searchTitle(args) {
+      return (await searchTitleDetailed(args)).results;
+    },
+    searchTitleDetailed,
     async resolve(parsed) {
       try {
         const identity = await resolveTitle(parsed);
-        return identity ? await searchTitle(identity) : [];
+        return identity ? (await searchTitleDetailed(identity)).results : [];
       } catch (error) {
         console.warn("[Verified YouTube] " + error.message);
         return [];

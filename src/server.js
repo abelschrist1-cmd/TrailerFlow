@@ -85,7 +85,7 @@ const server = createServer(async (req, res) => {
     ok: true,
     version: manifest.version,
     providers: { imdb: true, tmdb: Boolean(config.tmdbApiKey), youtube: true },
-    youtubePolicy: { minimumHeight: 1080, requiresFormatVerification: true, uploadAgeLimit: null },
+    youtubePolicy: { preferredHeight: 1080, minimumHeight: 720, allow720pFallback: true, rejectsBelow720p: true, requiresFormatVerification: true, uploadAgeLimit: null },
     integration: "aiometadata-stream-v1"
   }, 30);
   if (url.pathname === "/api/search") {
@@ -96,11 +96,12 @@ const server = createServer(async (req, res) => {
     if (!allowManualSearch(req)) return sendJson(res, { error: "Search limit reached. Try again in a minute.", results: [] }, 0, 429);
     
     try {
-      const found = await youtubeProvider.searchTitle({ title, year, type });
-      return sendJson(res, { results: found.map(item => ({
+      const found = await youtubeProvider.searchTitleDetailed({ title, year, type });
+      return sendJson(res, { diagnostics: found.diagnostics, results: found.results.map(item => ({
         title: item.videoTitle || item.title,
         channel: item.channel || "YouTube",
-        quality: "1080p+ rendition verified",
+        quality: item.height >= 1080 ? "1080p+ rendition verified" : "720p verified fallback",
+        height: item.height,
         ytId: item.ytId,
         url: `https://www.youtube.com/watch?v=${encodeURIComponent(item.ytId)}`
       })) }, 30);
@@ -151,7 +152,8 @@ const server = createServer(async (req, res) => {
         direct: typeof item.url === "string",
         url: item.url,
         ytId: item.ytId,
-        fallback: item.fallback === true
+        fallback: item.fallback === true,
+        qualityVerified: item.qualityVerified === true
       };
       if (!candidate.url && !candidate.ytId) continue;
       const duplicate = candidates.some(existing =>

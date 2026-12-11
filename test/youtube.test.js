@@ -1,12 +1,29 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createYouTubeProvider, rankYouTubeSearchResults, has1080pFormat } from "../src/providers/youtube.js";
+import {
+  createYouTubeProvider,
+  rankYouTubeSearchResults,
+  has1080pFormat,
+  has720pFormat,
+  highestVerifiedHeight
+} from "../src/providers/youtube.js";
 
-function fakeClient({ height = 1080, title = "Signal (2016) Official Trailer", channel = "Signal Studio Official", verified = true } = {}) {
+function fakeClient({
+  height = 1080,
+  title = "Signal (2016) Official Trailer",
+  channel = "Signal Studio Official",
+  verified = true,
+  searchError = null,
+  inspectionError = null
+} = {}) {
   const video = { id: "abcdefghijk", title: { text: title }, author: { name: channel, is_verified: verified } };
   return {
-    async search() { return { videos: [video] }; },
+    async search() {
+      if (searchError) throw searchError;
+      return { videos: [video] };
+    },
     async getBasicInfo() {
+      if (inspectionError) throw inspectionError;
       return {
         basic_info: { title, author: { name: channel, is_verified: verified }, upload_date: "2016-01-01" },
         streaming_data: { adaptive_formats: [{ height, mime_type: "video/mp4" }] }
@@ -22,12 +39,25 @@ test("actual 1080p format metadata qualifies a credible official trailer", async
   assert.equal(result[0].ytId, "abcdefghijk");
   assert.equal(result[0].height, 1080);
   assert.equal(result[0].fallback, false);
+  assert.equal(result[0].qualityVerified, true);
   assert.equal(result[0].quality, "1080p-verified-available");
 });
 
-test("720p is rejected even when the title and channel look official", async () => {
+test("720p is a verified fallback when no 1080p rendition exists", async () => {
   const provider = createYouTubeProvider({ clientFactory: async () => fakeClient({ height: 720 }) });
-  assert.deepEqual(await provider.searchTitle({ title: "Signal" }), []);
+  const result = await provider.searchTitle({ title: "Signal" });
+  assert.equal(result.length, 1);
+  assert.equal(result[0].height, 720);
+  assert.equal(result[0].fallback, true);
+  assert.equal(result[0].qualityVerified, true);
+  assert.equal(result[0].quality, "720p-verified-fallback");
+});
+
+test("SD and unknown format metadata never qualify", async () => {
+  for (const height of [480, 360, 0]) {
+    const provider = createYouTubeProvider({ clientFactory: async () => fakeClient({ height }) });
+    assert.deepEqual(await provider.searchTitle({ title: "Signal" }), []);
+  }
 });
 
 test("unverified or unofficial channel candidates are rejected", async () => {
@@ -52,11 +82,79 @@ test("old genuine trailers remain eligible when their available format is 1080p"
   assert.equal(result[0].height, 1080);
 });
 
-test("format inspection rejects missing or SD-only stream metadata", () => {
+test("format helpers distinguish verified HD from SD and audio-only formats", () => {
   assert.equal(has1080pFormat(null), false);
-  assert.equal(has1080pFormat({ adaptive_formats: [{ height: 720, mime_type: "video/mp4" }] }), false);
+  assert.equal(has720pFormat(null), false);
+  assert.equal(has720pFormat({ adaptive_formats: [{ height: 720, mime_type: "video/mp4" }] }), true);
   assert.equal(has1080pFormat({ formats: [{ height: 1080, mime_type: "video/mp4" }] }), true);
-  assert.equal(has1080pFormat({ adaptive_formats: [{ height: 1080, mime_type: "audio/mp4" }] }), false);
+  assert.equal(has720pFormat({ adaptive_formats: [{ height: 1080, mime_type: "audio/mp4" }] }), false);
+  assert.equal(highestVerifiedHeight({ adaptive_formats: [{ quality_label: "720p", mime_type: "video/mp4" }] }), 720);
+});
+
+test("diagnostics identify successful stages and the selected fallback tier", async () => {
+  const provider = createYouTubeProvider({ clientFactory: async () => fakeClient({ height: 720 }) });
+  const { results, diagnostics } = await provider.searchTitleDetailed({ title: "Signal", year: "2016" });
+  assert.equal(results.length, 1);
+  assert.equal(diagnostics.searchQueries, 3);
+  assert.equal(diagnostics.successfulSearches, 3);
+  assert.equal(diagnostics.uniqueVideosFound, 1);
+  assert.equal(diagnostics.titleTrailerMatches, 1);
+  assert.equal(diagnostics.trustedChannelMatches, 1);
+  assert.equal(diagnostics.formatInspectionSucceeded, 1);
+  assert.equal(diagnostics.verified720p, 1);
+  assert.equal(diagnostics.returnedQuality, "720p-fallback");
+});
+
+test("diagnostics expose YouTube search failures instead of silently returning an empty list", async () => {
+  const provider = createYouTubeProvider({
+    clientFactory: async () => fakeClient({ searchError: new Error("YouTube blocked request") })
+  });
+  const { results, diagnostics } = await provider.searchTitleDetailed({ title: "Signal" });
+  assert.deepEqual(results, []);
+  assert.equal(diagnostics.searchFailure, true);
+  assert.equal(diagnostics.searchErrors.length, 2);
+});
+
+test("diagnostics count format-inspection failures", async () => {
+  const provider = createYouTubeProvider({
+    clientFactory: async () => fakeClient({ inspectionError: new Error("format endpoint unavailable") })
+  });
+  const { results, diagnostics } = await provider.searchTitleDetailed({ title: "Signal" });
+  assert.deepEqual(results, []);
+  assert.equal(diagnostics.rejected.inspectionError, 1);
+});
+
+
+test("manual title diagnostics enrich title and channel matching from TMDB", async () => {
+  const fetchImpl = async url => {
+    const parsed = new URL(String(url));
+    if (parsed.pathname === "/3/search/movie") {
+      return { ok: true, json: async () => ({
+        results: [{ id: 603, title: "Signal", release_date: "2016-01-01" }]
+      }) };
+    }
+    if (parsed.pathname === "/3/movie/603") {
+      return { ok: true, json: async () => ({
+        title: "Signal",
+        release_date: "2016-01-01",
+        production_companies: [{ name: "Signal Studio" }]
+      }) };
+    }
+    throw new Error("Unexpected request " + parsed);
+  };
+  const provider = createYouTubeProvider({
+    tmdbApiKey: "tmdb-key",
+    fetchImpl,
+    clientFactory: async () => fakeClient({ channel: "Signal Studio Official", verified: false })
+  });
+  const { results, diagnostics } = await provider.searchTitleDetailed({
+    title: "Signal", year: "2016", type: "movie"
+  });
+  assert.equal(diagnostics.identityResolved, true);
+  assert.equal(diagnostics.canonicalTitle, "Signal");
+  assert.equal(diagnostics.productionCompanyCount, 1);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].channel, "Signal Studio Official");
 });
 
 test("IMDb identity is resolved through TMDB before title-aware YouTube search", async () => {
