@@ -128,7 +128,10 @@ export function createYouTubeProvider({
 } = {}) {
   let clientPromise;
   async function getClient() {
-    clientPromise ||= Promise.resolve().then(clientFactory);
+    clientPromise ||= Promise.resolve().then(clientFactory).catch(error => {
+      clientPromise = undefined;
+      throw error;
+    });
     return clientPromise;
   }
 
