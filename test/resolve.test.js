@@ -26,7 +26,7 @@ test("a verified 1080p IMDb trailer wins and TMDB is never queried", async () =>
   assert.equal(tmdbCalls, 0);
 });
 
-test("TMDB takes over only when it independently verifies a 1080p+ YouTube rendition", async () => {
+test("TMDB takes over with unverified-resolution candidates after IMDb fails strict HD", async () => {
   let tmdbCalls = 0;
   const result = await resolveTrailer({
     parsed: { imdbId: "tt1234567", tmdbId: null, tvdbId: null, season: null, episode: null },
@@ -40,11 +40,13 @@ test("TMDB takes over only when it independently verifies a 1080p+ YouTube rendi
         tmdbCalls++;
         return [{
           name: "TrailerFlow · TMDB",
-          title: "Trailer · 1080p verified · Official upload",
+          title: "Trailer · resolution unverified · Official upload",
+          source: "TMDB",
           ytId: "tmdbfallback1",
           height: 1080,
           official: false,
-          qualityVerified: true
+          qualityVerified: false,
+          resolutionVerified: false
         }];
       }
     }
@@ -62,7 +64,7 @@ test("TMDB is used directly when the caller supplies no IMDb ID", async () => {
     parsed: { imdbId: null, tmdbId: "603", tvdbId: null, season: null, episode: null },
     type: "movie",
     imdbProvider: { resolve: async () => { imdbCalls++; return []; } },
-    tmdbProvider: { resolve: async () => { tmdbCalls++; return [{ ytId: "directtmdb01", height: 1080, qualityVerified: true }]; } }
+    tmdbProvider: { resolve: async () => { tmdbCalls++; return [{ ytId: "directtmdb01", source: "TMDB", height: 0, qualityVerified: false }]; } }
   });
   assert.equal(imdbCalls, 0);
   assert.equal(tmdbCalls, 1);
