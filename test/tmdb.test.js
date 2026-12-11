@@ -2,114 +2,69 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createTmdbProvider } from "../src/providers/tmdb.js";
 
-test("direct TMDB IDs resolve without an IMDb lookup and do not claim verified quality", async () => {
+test("direct TMDB IDs return only YouTube candidates independently verified at 1080p+", async () => {
   const calls = [];
+  const verifyCalls = [];
   const fetchImpl = async url => {
-    const value = String(url); calls.push(value);
-    if (value.includes("/movie/603/videos")) return { ok: true, json: async () => ({ results: [
-      { site: "YouTube", key: "abcdefghijk", type: "Trailer", size: 720, official: true },
-      { site: "YouTube", key: "lmnopqrstuv", type: "Trailer", size: 1080, official: false }
-    ] }) };
-    throw new Error("unexpected URL " + value);
+    calls.push(String(url));
+    if (String(url).includes("/movie/603/videos")) return {ok:true,json:async()=>({results:[
+      {site:"YouTube",key:"abcdefghijk",type:"Trailer",name:"Official Trailer",official:true},
+      {site:"YouTube",key:"lmnopqrstuv",type:"Trailer",name:"Second Trailer",official:false}
+    ]})};
+    throw new Error("unexpected URL");
   };
-  const provider = createTmdbProvider({ apiKey: "test-key", timeoutMs: 1000, fetchImpl });
-  const result = await provider.resolve({ tmdbId: "603", type: "movie", season: null });
-  assert.equal(calls.length, 1);
-  assert.ok(calls[0].includes("/movie/603/videos"));
-  assert.deepEqual(result.map(item => item.height), [0, 0]);
-  assert.ok(result.every(item => item.fallback && !item.qualityVerified && item.title.includes("resolution unverified")));
+  const provider=createTmdbProvider({apiKey:"test-key",timeoutMs:1000,fetchImpl,verifyYoutube:async id=>{verifyCalls.push(id);return id==="abcdefghijk"?{verified:true,height:2160}:{verified:true,height:720};}});
+  const result=await provider.resolve({tmdbId:"603",type:"movie",season:null});
+  assert.equal(calls.length,1);
+  assert.deepEqual(verifyCalls,["abcdefghijk","lmnopqrstuv"]);
+  assert.deepEqual(result.map(item=>item.ytId),["abcdefghijk"]);
+  assert.equal(result[0].height,2160);
+  assert.equal(result[0].qualityVerified,true);
+  assert.match(result[0].title,/2160p verified/);
 });
 
-test("TVDB IDs are mapped through TMDB before trailer lookup", async () => {
-  const calls = [];
-  const fetchImpl = async url => {
-    const value = String(url); calls.push(value);
-    if (value.includes("/find/81189?external_source=tvdb_id")) return { ok: true, json: async () => ({ tv_results: [{ id: 1399 }] }) };
-    if (value.includes("/tv/1399/videos")) return { ok: true, json: async () => ({ results: [
-      { site: "YouTube", key: "abcdefghijk", type: "Trailer", size: 1080, official: true }
-    ] }) };
-    throw new Error("unexpected URL " + value);
-  };
-  const provider = createTmdbProvider({ apiKey: "test-key", timeoutMs: 1000, fetchImpl });
-  const result = await provider.resolve({ tvdbId: "81189", type: "series", season: null });
-  assert.equal(calls.length, 2); assert.equal(result[0].height, 0); assert.equal(result[0].fallback, true);
+test("unknown, unavailable, and 720p YouTube renditions are rejected", async () => {
+  const fetchImpl=async()=>({ok:true,json:async()=>({results:[
+    {site:"YouTube",key:"abcdefghijk",type:"Trailer",name:"Official Trailer"},
+    {site:"YouTube",key:"lmnopqrstuv",type:"Trailer",name:"Another Trailer"}
+  ]})});
+  const provider=createTmdbProvider({apiKey:"test-key",fetchImpl,verifyYoutube:async id=>id==="abcdefghijk"?null:{verified:true,height:720}});
+  assert.deepEqual(await provider.resolve({tmdbId:"603",type:"movie",season:null}),[]);
 });
 
-test("TMDB accepts unverified and non-official trailers but filters fan, clip and promo content", async () => {
-  const fetchImpl = async url => {
-    if (String(url).includes("/movie/603/videos")) return { ok: true, json: async () => ({ results: [
-      { site: "YouTube", key: "fanedit0001", type: "Trailer", name: "Fan Made Trailer", official: false },
-      { site: "YouTube", key: "reacts00001", type: "Trailer", name: "Official Trailer Reaction", official: true },
-      { site: "YouTube", key: "realtrail01", type: "Trailer", name: "Theatrical Trailer", official: false },
-      { site: "YouTube", key: "teaser00001", type: "Teaser", name: "First Teaser", official: false },
-      { site: "Vimeo", key: "vimeo000001", type: "Trailer", name: "Trailer", official: true },
-      { site: "YouTube", key: "amvvideo001", type: "Trailer", name: "AMV Trailer", official: true },
-      { site: "YouTube", key: "featurette1", type: "Trailer", name: "Behind the Scenes Featurette", official: true }
-    ] }) };
-    throw new Error("unexpected URL " + String(url));
+test("TVDB IDs are mapped through TMDB before strict trailer verification", async () => {
+  const calls=[];
+  const fetchImpl=async url=>{
+    const value=String(url);calls.push(value);
+    if(value.includes("/find/81189?external_source=tvdb_id")) return {ok:true,json:async()=>({tv_results:[{id:1399}]})};
+    if(value.includes("/tv/1399/videos")) return {ok:true,json:async()=>({results:[{site:"YouTube",key:"abcdefghijk",type:"Trailer",name:"Official Trailer"}]})};
+    throw new Error("unexpected URL "+value);
   };
-  const provider = createTmdbProvider({ apiKey: "test-key", timeoutMs: 1000, fetchImpl });
-  const result = await provider.resolve({ tmdbId: "603", type: "movie", season: null });
-  assert.deepEqual(result.map(item => item.ytId), ["realtrail01", "teaser00001"]);
-  assert.ok(result.every(item => !item.qualityVerified));
+  const provider=createTmdbProvider({apiKey:"test-key",timeoutMs:1000,fetchImpl,verifyYoutube:async()=>({verified:true,height:1080})});
+  const result=await provider.resolve({tvdbId:"81189",type:"series",season:null});
+  assert.equal(calls.length,2);
+  assert.equal(result[0].height,1080);
+  assert.equal(result[0].qualityVerified,true);
 });
 
-test("TMDB rejects explicit SD, 480p, 360p and lower labels but keeps unknown quality", async () => {
-  const fetchImpl = async url => {
-    if (String(url).includes("/movie/603/videos")) return { ok: true, json: async () => ({ results: [
-      { site: "YouTube", key: "sdsource001", type: "Trailer", name: "Official Trailer SD", official: true },
-      { site: "YouTube", key: "480source01", type: "Trailer", name: "Official Trailer 480p", official: true },
-      { site: "YouTube", key: "360source01", type: "Trailer", name: "Trailer 360p", official: true },
-      { site: "YouTube", key: "240source01", type: "Teaser", name: "Teaser 240p", official: true },
-      { site: "YouTube", key: "unknownsrc1", type: "Trailer", name: "Official theatrical trailer", official: true },
-      { site: "YouTube", key: "hdsource001", type: "Trailer", name: "Trailer 1080p", official: false }
-    ] }) };
-    throw new Error("unexpected URL " + String(url));
-  };
-  const provider = createTmdbProvider({ apiKey: "test-key", timeoutMs: 1000, fetchImpl });
-  const result = await provider.resolve({ tmdbId: "603", type: "movie", season: null });
-  assert.deepEqual(result.map(item => item.ytId), ["hdsource001", "unknownsrc1"]);
-  assert.ok(result.every(item => item.height === 0 && !item.qualityVerified && item.title.includes("resolution unverified")));
+test("fan edits, reactions, clips and featurettes never reach verification", async () => {
+  const verified=[];
+  const fetchImpl=async()=>({ok:true,json:async()=>({results:[
+    {site:"YouTube",key:"fanedit0001",type:"Trailer",name:"Fan Made Trailer"},
+    {site:"YouTube",key:"reacts00001",type:"Trailer",name:"Official Trailer Reaction"},
+    {site:"YouTube",key:"realtrail01",type:"Trailer",name:"Theatrical Trailer"},
+    {site:"YouTube",key:"featurette1",type:"Trailer",name:"Behind the Scenes Featurette"}
+  ]})});
+  const provider=createTmdbProvider({apiKey:"test-key",fetchImpl,verifyYoutube:async id=>{verified.push(id);return {verified:true,height:1080};}});
+  const result=await provider.resolve({tmdbId:"603",type:"movie",season:null});
+  assert.deepEqual(verified,["realtrail01"]);
+  assert.deepEqual(result.map(item=>item.ytId),["realtrail01"]);
 });
 
-test("TMDB scoring ranks explicit quality first, then official theatrical trailers and full trailers", async () => {
-  const fetchImpl = async url => {
-    if (String(url).includes("/movie/603/videos")) return { ok: true, json: async () => ({ results: [
-      { site: "YouTube", key: "unknownsrc1", type: "Trailer", name: "Official theatrical trailer", official: true },
-      { site: "YouTube", key: "hdsource001", type: "Teaser", name: "1080p teaser", official: false },
-      { site: "YouTube", key: "720source01", type: "Trailer", name: "720p trailer", official: true },
-      { site: "YouTube", key: "officialsrc", type: "Trailer", name: "Official trailer", official: true }
-    ] }) };
-    throw new Error("unexpected URL " + String(url));
-  };
-  const provider = createTmdbProvider({ apiKey: "test-key", timeoutMs: 1000, fetchImpl });
-  const result = await provider.resolve({ tmdbId: "603", type: "movie", season: null });
-  assert.deepEqual(result.map(item => item.ytId), ["hdsource001", "720source01", "unknownsrc1", "officialsrc"]);
-});
-
-test("TMDB numeric size metadata is not treated as verified resolution", async () => {
-  const fetchImpl = async url => {
-    if (String(url).includes("/movie/603/videos")) return { ok: true, json: async () => ({ results: [
-      { site: "YouTube", key: "smallsize01", type: "Trailer", name: "Trailer", size: 480, official: true },
-      { site: "YouTube", key: "bigsize0001", type: "Trailer", name: "Trailer", size: 1080, official: true }
-    ] }) };
-    throw new Error("unexpected URL " + String(url));
-  };
-  const provider = createTmdbProvider({ apiKey: "test-key", timeoutMs: 1000, fetchImpl });
-  const result = await provider.resolve({ tmdbId: "603", type: "movie", season: null });
-  assert.equal(result.length, 2);
-  assert.ok(result.every(item => !item.qualityVerified && item.height === 0));
-});
-
-test("TMDB rejects malformed YouTube IDs before returning unusable streams", async () => {
-  const fetchImpl = async url => {
-    if (String(url).includes("/movie/603/videos")) return { ok: true, json: async () => ({ results: [
-      { site: "YouTube", key: "not-an-id", type: "Trailer", name: "Official trailer", official: true },
-      { site: "YouTube", key: "abcdefghijk", type: "Trailer", name: "Valid trailer", official: false }
-    ] }) };
-    throw new Error("unexpected URL " + String(url));
-  };
-  const provider = createTmdbProvider({ apiKey: "test-key", timeoutMs: 1000, fetchImpl });
-  const result = await provider.resolve({ tmdbId: "603", type: "movie", season: null });
-  assert.deepEqual(result.map(item => item.ytId), ["abcdefghijk"]);
+test("TMDB numeric size and title text never count as verified quality", async () => {
+  const fetchImpl=async()=>({ok:true,json:async()=>({results:[
+    {site:"YouTube",key:"abcdefghijk",type:"Trailer",name:"Official Trailer 4K",size:1080}
+  ]})});
+  const provider=createTmdbProvider({apiKey:"test-key",fetchImpl});
+  assert.deepEqual(await provider.resolve({tmdbId:"603",type:"movie",season:null}),[]);
 });
