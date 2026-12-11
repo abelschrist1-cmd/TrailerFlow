@@ -93,7 +93,8 @@ export async function resolveTrailer({
         .map(item => ({
           name: item.name || "TrailerFlow · KinoCheck",
           title: item.title || "KinoCheck · trailer",
-          ytId: item.ytId
+          ytId: item.ytId,
+          ...(item.description ? { description: item.description } : {})
         }));
       if (kinoStreams.length) {
         return { source: "KinoCheck", cacheTtlSeconds: 3600, streams: kinoStreams };
