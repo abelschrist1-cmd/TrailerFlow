@@ -10,7 +10,7 @@ TrailerFlow is a standalone stream addon that works alongside AIOMetadata. AIOMe
 2. **IMDb strict quality gate.** Accept verified 1080p, 1440p or 4K only. Reject unknown, SD, 480p and 720p.
 3. **KinoCheck additional source.** Translate IMDb/TMDB IDs directly and TVDB IDs through TMDB, retrieve official trailer IDs, and pass them to Nuvio as YouTube streams. Reject confirmed sub-HD playback; when inspection is unavailable, retain the provider's stated 1080p minimum as an unverified guarantee.
 4. **TMDB flexible fallback.** Allow unknown/unverified resolution; reject explicit SD/480p-or-lower labels and confirmed low-resolution playback when observable. Use available resolution hints for ranking, never as proof.
-4. **No source mixing.** A response contains IMDb only or TMDB only.
+5. **No source mixing.** A response contains candidates from one provider only.
 
 There is no YouTube smart-search engine. TrailerFlow does not run broad YouTube searches or depend on the unofficial `youtubei.js` client.
 
@@ -52,7 +52,7 @@ Unknown-quality trailers are allowed when they are otherwise relevant. Explicit 
 ## AIOMetadata integration
 
 - Standard `stream` resource for movies and series.
-- Accepts IMDb IDs (`tt…`), TMDB IDs (`tmdb:…`), and TVDB IDs (`tvdb:…`).
+- Accepts IMDb IDs (`tt…`), TMDB IDs (`tmdb:…`), and TVDB IDs (`tvdb:…`). KinoCheck is queried between IMDb and TMDB fallback.
 - Returns `{ "streams": [...] }`, using direct `url` entries for verified-HD IMDb and `ytId` entries for flexible TMDB fallback.
 - No AIOMetadata fork, metadata-provider selection, catalog, or artwork configuration needs to change.
 
