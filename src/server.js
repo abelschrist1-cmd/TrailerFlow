@@ -15,7 +15,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(await readFile(join(here, "../manifest.json"), "utf8"));
 const cache = new MemoryCache(config.cacheTtlSeconds, config.cacheMaxEntries);
 const singleFlight = new SingleFlight();
-const imdbProvider = createImdbProvider({ timeoutMs: Math.min(config.requestTimeoutMs, 2500) });
+const imdbProvider = createImdbProvider({ timeoutMs: Math.min(config.requestTimeoutMs, 1800) });
 const youtubeVerifier = createYoutubeVerifier({ timeoutMs: 1600 });
 const tmdbProvider = createTmdbProvider({ apiKey: config.tmdbApiKey, timeoutMs: config.requestTimeoutMs, verifyYoutube: youtubeVerifier });
 
@@ -54,7 +54,7 @@ const server = createServer(async (req, res) => {
   if (url.pathname === "/api/status") return sendJson(res, {
     ok: true,
     version: manifest.version,
-    providers: { imdb: true, tmdb: Boolean(config.tmdbApiKey) },
+    providers: { imdb: true, tmdb: Boolean(config.tmdbApiKey), youtubeVerification: true },
     resolutionPolicy: {
       primary: "IMDb",
       fallback: "TMDB",
