@@ -96,11 +96,12 @@ const server = createServer(async (req, res) => {
     if (!allowManualSearch(req)) return sendJson(res, { error: "Search limit reached. Try again in a minute.", results: [] }, 0, 429);
     
     try {
-      const found = await youtubeProvider.searchTitle({ title, year, type });
-      return sendJson(res, { results: found.map(item => ({
+      const found = await youtubeProvider.searchTitleDetailed({ title, year, type });
+      return sendJson(res, { diagnostics: found.diagnostics, results: found.results.map(item => ({
         title: item.videoTitle || item.title,
         channel: item.channel || "YouTube",
-        quality: item.height >= 1080 ? "1080p+ rendition verified" : "720p verified fallback",\n        height: item.height,
+        quality: item.height >= 1080 ? "1080p+ rendition verified" : "720p verified fallback",
+        height: item.height,
         ytId: item.ytId,
         url: `https://www.youtube.com/watch?v=${encodeURIComponent(item.ytId)}`
       })) }, 30);
