@@ -70,6 +70,7 @@ export function createKinoCheckProvider({
       if (!["movie", "series"].includes(type)) return [];
       const endpoint = type === "movie" ? "movies" : "shows";
       const params = new URLSearchParams();
+      let requestedTmdbId = null;
       if (imdbId && /^tt\d{7,10}$/.test(imdbId)) {
         params.set("imdb_id", imdbId);
       } else if (tmdbId && /^\d{1,12}$/.test(String(tmdbId))) {
@@ -77,6 +78,7 @@ export function createKinoCheckProvider({
       } else if (tvdbId) {
         const mapped = await mapTvdbToTmdb(tvdbId, signal, requestBudgetMs);
         if (!mapped) return [];
+        requestedTmdbId = mapped;
         params.set("tmdb_id", mapped);
       } else {
         return [];
@@ -93,7 +95,7 @@ export function createKinoCheckProvider({
       // The response must echo the requested external ID. This prevents a
       // provider-side fuzzy or malformed result from being played for another title.
       if (imdbId && payload.imdb_id && payload.imdb_id !== imdbId) return [];
-      if (tmdbId && payload.tmdb_id && String(payload.tmdb_id) !== String(tmdbId)) return [];
+      if (requestedTmdbId && payload.tmdb_id && String(payload.tmdb_id) !== requestedTmdbId) return [];
       const resourceTitle = String(payload.title || "").trim();
       const candidates = [];
       if (payload.trailer && safeVideo(payload.trailer)) candidates.push(payload.trailer);
@@ -114,7 +116,7 @@ export function createKinoCheckProvider({
       const eligible = candidates.filter(video => {
         const result = byId.get(video.youtube_video_id);
         // KinoCheck states its catalog has a 1080p minimum. Reject only a
-        // positively observed SD/480p-or-lower rendition; inspection outages
+        // positively observed sub-HD rendition; inspection outages
         // remain eligible but are clearly labelled as unverified.
         return !result || result.available !== true || Number(result.height) >= 720;
       }).sort((a, b) => score(b, byId.get(b.youtube_video_id)) - score(a, byId.get(a.youtube_video_id)));
