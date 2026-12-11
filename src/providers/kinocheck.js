@@ -13,9 +13,24 @@ function isTrailer(video) {
   const categories = categoriesOf(video);
   return categories.includes("trailer") && !categories.includes("clip") && !categories.includes("featurette");
 }
-function safeVideo(video) {
+function videoMatchesResource(video, type, requestedImdbId, requestedTmdbId) {
+  const resource = video?.resource;
+  if (!resource || typeof resource !== "object") return true;
+  const resourceType = String(resource.type || "").toLowerCase();
+  if (resourceType) {
+    const matchesType = type === "movie"
+      ? resourceType === "movie"
+      : resourceType === "show" || resourceType === "series";
+    if (!matchesType) return false;
+  }
+  if (requestedImdbId && resource.imdb_id && String(resource.imdb_id) !== requestedImdbId) return false;
+  if (requestedTmdbId && resource.tmdb_id && String(resource.tmdb_id) !== requestedTmdbId) return false;
+  return true;
+}
+function safeVideo(video, type, requestedImdbId, requestedTmdbId) {
   return Boolean(video && YOUTUBE_ID.test(String(video.youtube_video_id || "")) &&
-    isTrailer(video) && !LOW_QUALITY.test(String(video.title || "")) &&
+    isTrailer(video) && videoMatchesResource(video, type, requestedImdbId, requestedTmdbId) &&
+    !LOW_QUALITY.test(String(video.title || "")) &&
     !UNRELATED.test(String(video.title || "")));
 }
 function returnedId(payload, field) {
