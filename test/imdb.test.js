@@ -118,10 +118,10 @@ test("equal-resolution HLS keeps the faster progressive MP4", async () => {
   assert.match(selected.url,/1080p\.mp4$/);
 });
 
-test("SD MP4 is used only when there are no unresolved HLS candidates", async () => {
+test("SD MP4 is never selected, even when it is the only encoding", async () => {
   const sd = {id:"vi123456789",encodings:[enc("DEF_SD")]};
   const selected = await selectPlayback(sd, fetch);
-  assert.equal(selected.height,480);
+  assert.equal(selected,null);
   const uncertain = {id:"vi123456789",encodings:[enc("DEF_SD"),{url:"https://cdn.example/master.m3u8",hls:true,mp4:false,height:0}]};
   const noFallback = await selectPlayback(uncertain, async () => { throw new Error("manifest unavailable"); });
   assert.equal(noFallback,null);
