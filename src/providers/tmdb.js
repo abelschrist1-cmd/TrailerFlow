@@ -37,7 +37,8 @@ export function createTmdbProvider({ apiKey, timeoutMs, fetchImpl = fetch }) {
         const found = await tmdbFetch(
           `/find/${encodeURIComponent(externalId)}?external_source=${externalSource}`,
           apiKey,
-          timeoutMs
+          timeoutMs,
+          fetchImpl
         );
         movie = found.movie_results?.[0] || null;
         show = found.tv_results?.[0] || null;
