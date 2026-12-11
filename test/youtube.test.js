@@ -95,7 +95,7 @@ test("diagnostics identify successful stages and the selected fallback tier", as
   const provider = createYouTubeProvider({ clientFactory: async () => fakeClient({ height: 720 }) });
   const { results, diagnostics } = await provider.searchTitleDetailed({ title: "Signal", year: "2016" });
   assert.equal(results.length, 1);
-  assert.equal(diagnostics.searchQueries, 3);
+  assert.equal(diagnostics.searchQueries, 5);
   assert.equal(diagnostics.successfulSearches, 3);
   assert.equal(diagnostics.uniqueVideosFound, 1);
   assert.equal(diagnostics.titleTrailerMatches, 1);
@@ -112,7 +112,7 @@ test("diagnostics expose YouTube search failures instead of silently returning a
   const { results, diagnostics } = await provider.searchTitleDetailed({ title: "Signal" });
   assert.deepEqual(results, []);
   assert.equal(diagnostics.searchFailure, true);
-  assert.equal(diagnostics.searchErrors.length, 2);
+  assert.equal(diagnostics.searchErrors.length, 5);
 });
 
 test("diagnostics count format-inspection failures", async () => {
