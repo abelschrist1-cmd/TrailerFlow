@@ -1,8 +1,8 @@
 {
   "id": "com.trailerflow.nuvio",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "name": "TrailerFlow",
-  "description": "Multi-source trailer discovery with intelligent quality ranking and global YouTube search.",
+  "description": "Strict original-trailer discovery with verified 1080p+ playback formats.",
   "types": [
     "movie",
     "series"
