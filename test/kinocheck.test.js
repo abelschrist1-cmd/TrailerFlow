@@ -33,6 +33,8 @@ test("KinoCheck resolves a movie by exact TMDB ID and returns playable YouTube I
   });
   const result = await provider.resolve({ tmdbId: "603", type: "movie" });
   assert.equal(calls.length, 1);
+  assert.match(calls[0], /categories=Trailer/);
+  assert.match(calls[0], /limit=100/);
   assert.match(calls[0], /\/movies\?tmdb_id=603/);
   assert.equal(result.length, 1);
   assert.equal(result[0].ytId, "abcdefghijk");
