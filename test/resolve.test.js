@@ -62,7 +62,7 @@ test("TMDB is used directly when the caller supplies no IMDb ID", async () => {
     parsed: { imdbId: null, tmdbId: "603", tvdbId: null, season: null, episode: null },
     type: "movie",
     imdbProvider: { resolve: async () => { imdbCalls++; return []; } },
-    tmdbProvider: { resolve: async () => { tmdbCalls++; return [{ ytId: "directtmdb01" }]; } }
+    tmdbProvider: { resolve: async () => { tmdbCalls++; return [{ ytId: "directtmdb01", height: 1080, qualityVerified: true }]; } }
   });
   assert.equal(imdbCalls, 0);
   assert.equal(tmdbCalls, 1);
