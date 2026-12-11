@@ -8,9 +8,13 @@ test("player inspection verifies only actual 1080p+ video formats", () => {
 });
 
 test("unknown, 720p, and audio-only formats fail closed", () => {
-  assert.equal(inspectPlayerResponse({streamingData:{formats:[{mimeType:"video/mp4",height:720,url:"https://cdn.example/720.mp4"}]}}).verified,false);
-  assert.equal(inspectPlayerResponse({streamingData:{formats:[{mimeType:"audio/mp4",height:2160,url:"https://cdn.example/2160.mp4"}]}}).verified,false);
-  assert.equal(inspectPlayerResponse({streamingData:{formats:[]}}).verified,false);
+  assert.equal(inspectPlayerResponse({playabilityStatus:{status:"OK"},streamingData:{formats:[{mimeType:"video/mp4",height:720,url:"https://cdn.example/720.mp4"}]}}).verified,false);
+  assert.equal(inspectPlayerResponse({playabilityStatus:{status:"OK"},streamingData:{formats:[{mimeType:"audio/mp4",height:2160,url:"https://cdn.example/2160.mp4"}]}}).verified,false);
+  assert.equal(inspectPlayerResponse({playabilityStatus:{status:"OK"},streamingData:{formats:[]}}).verified,false);
+});
+
+test("formats without a playable URL or signature are rejected", () => {
+  assert.equal(inspectPlayerResponse({playabilityStatus:{status:"OK"},streamingData:{formats:[{mimeType:"video/mp4",height:2160}]}}).verified,false);
 });
 
 test("unplayable YouTube videos are rejected", () => {
