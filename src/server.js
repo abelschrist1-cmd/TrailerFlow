@@ -69,7 +69,8 @@ const server = createServer(async (req, res) => {
       youtubeSmartSearch: false
     },
     performance: { cache: cache.getStats(), inFlightResolutions: singleFlight.size },
-    integration: "aiometadata-stream-v1"
+    integration: "aiometadata-stream-v1",
+    qualityPolicy: "strict-verified-1080p-minimum"
   }, 30);
 
   const parts = url.pathname.split("/");
