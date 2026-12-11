@@ -6,26 +6,22 @@ import { config } from "./config.js";
 import { parseVideoId } from "./matching/ids.js";
 import { resolveTrailer } from "./matching/resolve.js";
 import { MemoryCache } from "./cache/memory-cache.js";
+import { SingleFlight } from "./cache/single-flight.js";
 import { createImdbProvider } from "./providers/imdb.js";
 import { createTmdbProvider } from "./providers/tmdb.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(await readFile(join(here, "../manifest.json"), "utf8"));
-const cache = new MemoryCache(config.cacheTtlSeconds);
-
-const imdbProvider = createImdbProvider({
-  timeoutMs: Math.min(config.requestTimeoutMs, 2500)
-});
-const tmdbProvider = createTmdbProvider({
-  apiKey: config.tmdbApiKey,
-  timeoutMs: config.requestTimeoutMs
-});
+const cache = new MemoryCache(config.cacheTtlSeconds, config.cacheMaxEntries);
+const singleFlight = new SingleFlight();
+const imdbProvider = createImdbProvider({ timeoutMs: Math.min(config.requestTimeoutMs, 2500) });
+const tmdbProvider = createTmdbProvider({ apiKey: config.tmdbApiKey, timeoutMs: config.requestTimeoutMs });
 
 function sendJson(res, data, maxAge = 300, status = 200) {
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "access-control-allow-origin": "*",
-    "cache-control": `public, max-age=${maxAge}`
+    "cache-control": `public, max-age=${Math.max(0, Math.floor(maxAge))}`
   });
   res.end(JSON.stringify(data));
 }
@@ -66,8 +62,10 @@ const server = createServer(async (req, res) => {
       tmdbRequiresVerifiedResolution: false,
       tmdbAllowsUnknownResolution: true,
       tmdbRejectsExplicitBelow720Labels: true,
+      tmdbSmartRanking: true,
       youtubeSmartSearch: false
     },
+    performance: { cache: cache.getStats(), inFlightResolutions: singleFlight.size },
     integration: "aiometadata-stream-v1"
   }, 30);
 
@@ -86,22 +84,22 @@ const server = createServer(async (req, res) => {
   const sourceId = parsed.imdbId || (parsed.tmdbId ? `tmdb:${parsed.tmdbId}` : `tvdb:${parsed.tvdbId}`);
   const cacheKey = `${type}:${sourceId}:${parsed.season ?? ""}:${parsed.episode ?? ""}`;
   const cached = cache.get(cacheKey);
-  if (cached) return sendJson(res, { streams: cached }, cached.length ? 300 : 300);
+  if (cached !== undefined) return sendJson(res, { streams: cached }, 300);
 
-  const resolution = await resolveTrailer({
-    parsed,
-    type,
-    imdbProvider,
-    tmdbProvider,
-    deadlineMs: config.resolutionTimeoutMs
+  const resolution = await singleFlight.run(cacheKey, async () => {
+    const result = await resolveTrailer({
+      parsed, type, imdbProvider, tmdbProvider,
+      deadlineMs: config.resolutionTimeoutMs
+    });
+    const streams = result.streams || [];
+    const cacheTtl = streams.length
+      ? Math.max(60, Math.min(config.cacheTtlSeconds, result.cacheTtlSeconds || 1800))
+      : 300;
+    cache.set(cacheKey, streams, cacheTtl);
+    return { streams, cacheTtl };
   });
-  const streams = resolution.streams || [];
-  const cacheTtl = streams.length
-    ? Math.max(60, Math.min(config.cacheTtlSeconds, resolution.cacheTtlSeconds || 1800))
-    : 300;
 
-  cache.set(cacheKey, streams, cacheTtl);
-  return sendJson(res, { streams }, streams.length ? cacheTtl : 300);
+  return sendJson(res, { streams: resolution.streams }, Math.min(resolution.cacheTtl, 300));
 });
 
 server.listen(config.port, () => {
