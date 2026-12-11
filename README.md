@@ -8,14 +8,14 @@ TrailerFlow is a standalone stream addon that works alongside AIOMetadata. AIOMe
 
 1. **IMDb first.** Resolve primary IMDb videos and inspect actual playback encodings.
 2. **IMDb strict quality gate.** Accept verified 1080p, 1440p or 4K only. Reject unknown, SD, 480p and 720p.
-3. **TMDB flexible fallback.** Allow unknown/unverified resolution; reject only explicit SD, 480p and lower-quality labels. Use available resolution hints for ranking, never as proof.
+3. **TMDB flexible fallback.** Allow unknown/unverified resolution; reject explicit SD/480p-or-lower labels and confirmed low-resolution playback when observable. Use available resolution hints for ranking, never as proof.
 4. **No source mixing.** A response contains IMDb only or TMDB only.
 
 There is no YouTube smart-search engine. TrailerFlow does not run broad YouTube searches or depend on the unofficial `youtubei.js` client.
 
 ## Intelligent TMDB selection
 
-TMDB's video list identifies candidate trailer IDs but does not establish playback quality. TrailerFlow intentionally allows unknown/unverified resolution from TMDB so useful official trailers are not discarded. Resolution hints help ranking only; they are never represented as verified playback quality.
+TMDB's video list identifies candidate trailer IDs but does not establish playback quality. TrailerFlow intentionally allows unknown/unverified resolution from TMDB so useful official trailers are not discarded. A lightweight YouTube player inspection rejects confirmed 480p-or-lower playback when metadata is available, but inspection failure does not disqualify a candidate. Resolution hints help ranking only; they are never represented as verified playback quality.
 
 Candidates are scored in this order:
 1. Explicit resolution hints in the video name (4K, 1440p, 1080p, 720p); ranking hints only.
@@ -24,7 +24,7 @@ Candidates are scored in this order:
 4. Full Trailer entries over Teasers.
 5. Theatrical/final trailer wording and recency as tie-breakers.
 
-Unknown-quality trailers are allowed when they are otherwise relevant. Explicit SD, 480p/480i, 360p/360i, 240p, or 144p labels are rejected. Entries explicitly labelled SD, 480p/480i, 360p/360i, 240p, or 144p are rejected before verification. Obvious fan edits, AMVs, reactions, reviews, recaps, explanations, parodies, compilations, gameplay, featurettes, interviews, clips, and unrelated promo material are filtered. YouTube IDs are validated and duplicate IDs are collapsed to their strongest candidate. The native Nuvio/YouTube player chooses the actual available rendition; TrailerFlow does not claim that TMDB resolution is verified.
+Unknown-quality trailers are allowed when they are otherwise relevant. Explicit SD, 480p/480i, 360p/360i, 240p, or 144p labels are rejected. When YouTube player metadata is reachable, confirmed 480p-or-lower playback is also rejected; if resolution inspection is unavailable, the TMDB candidate remains eligible. Entries explicitly labelled SD, 480p/480i, 360p/360i, 240p, or 144p are rejected before verification. Obvious fan edits, AMVs, reactions, reviews, recaps, explanations, parodies, compilations, gameplay, featurettes, interviews, clips, and unrelated promo material are filtered. YouTube IDs are validated and duplicate IDs are collapsed to their strongest candidate. The native Nuvio/YouTube player chooses the actual available rendition; TrailerFlow does not claim that TMDB resolution is verified.
 
 ## IMDb primary
 
