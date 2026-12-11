@@ -28,11 +28,18 @@ function sendJson(res, data, maxAge = 300) {
 
 async function resolveWithTimeout(provider, parsed) {
   let timer;
+  // AIOMetadata defaults to a 6-second trailer-addon deadline. Cap each
+  // provider below that budget so the addon can return before AIO falls back
+  // to its metadata-provider trailer. Providers still run concurrently.
+  const timeoutMs = Math.min(
+    provider.timeoutMs || config.requestTimeoutMs,
+    config.resolutionTimeoutMs
+  );
   try {
     return await Promise.race([
       provider.resolve(parsed),
       new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error("provider timeout")), provider.timeoutMs || config.requestTimeoutMs);
+        timer = setTimeout(() => reject(new Error(`provider timeout after ${timeoutMs}ms`)), timeoutMs);
       })
     ]);
   } finally {
