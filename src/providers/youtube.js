@@ -31,15 +31,35 @@ function withTimeout(promise, timeoutMs, label) {
   ]).finally(() => clearTimeout(timer));
 }
 
+const TRUSTED_DISTRIBUTORS = [
+  "aniplex", "aniplex of america", "toho animation", "toho", "kadokawa",
+  "pony canyon", "shochiku", "avex pictures", "crunchyroll", "gkids",
+  "sentai filmworks", "eleven arts", "muse asia", "medialink",
+  "netflix", "funimation", "sony pictures", "warner bros",
+  "universal pictures", "paramount pictures", "20th century studios",
+  "studio ghibli", "kyoto animation", "ufotable", "bones film",
+  "a-1 pictures", "mappa", "production i.g"
+];
+
+function containsChannelBrand(channel, brand) {
+  return (" " + channel + " ").includes(" " + normalize(brand) + " ");
+}
+
 function trustedChannel(author, companies = []) {
   const channel = normalize(typeof author === "string" ? author : author?.name || "");
-  if (!channel) return false;
-  if (author?.is_verified === true || author?.is_verified_artist === true) return true;
-  if (/\bofficial\b/.test(channel)) return true;
-  return companies.some(name => {
+  if (!channel) return { trusted: false, reason: "missingChannel" };
+  if (author?.is_verified === true || author?.is_verified_artist === true) {
+    return { trusted: true, reason: "verifiedChannel" };
+  }
+  if (/\bofficial\b/.test(channel)) return { trusted: true, reason: "officialChannelName" };
+  const matchedCompany = companies.find(name => {
     const company = normalize(name);
-    return company.length >= 4 && channel.includes(company);
+    return company.length >= 4 && containsChannelBrand(channel, company);
   });
+  if (matchedCompany) return { trusted: true, reason: "tmdbProductionCompany", matchedBrand: matchedCompany };
+  const matchedDistributor = TRUSTED_DISTRIBUTORS.find(brand => containsChannelBrand(channel, brand));
+  if (matchedDistributor) return { trusted: true, reason: "recognizedDistributor", matchedBrand: matchedDistributor };
+  return { trusted: false, reason: "unrecognizedChannel" };
 }
 
 export function rankYouTubeSearchResults(videos, targetTitle, companies = [], limit = SEARCH_LIMIT) {
@@ -48,10 +68,10 @@ export function rankYouTubeSearchResults(videos, targetTitle, companies = [], li
     const author = video.author || video.owner || null;
     const channelName = typeof author === "string" ? author : author?.name || "";
     const score = titleScore(title, targetTitle);
-    const official = trustedChannel(author, companies);
+    const trust = trustedChannel(author, companies);
     const trailerSignal = TRAILER.test(title);
-    if (REJECT.test(title) || score < 0.75 || !trailerSignal || !official) return null;
-    return { video, score: score + 0.12, channelName, official };
+    if (REJECT.test(title) || score < 0.75 || !trailerSignal || !trust.trusted) return null;
+    return { video, score: score + 0.12, channelName, official: true, trustReason: trust.reason };
   }).filter(Boolean).sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
@@ -113,6 +133,7 @@ function emptyDiagnostics(title, year, type) {
       below720p: 0,
       inspectionError: 0
     },
+    rejectedSamples: [],
     returnedQuality: null
   };
 }
@@ -264,9 +285,14 @@ export function createYouTubeProvider({
         continue;
       }
       diagnostics.titleTrailerMatches += 1;
-      const official = trustedChannel(author, target.companies || []);
-      if (!official) {
+      const trust = trustedChannel(author, target.companies || []);
+      if (!trust.trusted) {
         diagnostics.rejected.untrustedChannel += 1;
+        if (diagnostics.rejectedSamples.length < 12) diagnostics.rejectedSamples.push({
+          title: String(videoTitle).slice(0, 180),
+          channel: String(typeof author === "string" ? author : author?.name || "").slice(0, 120),
+          reason: trust.reason
+        });
         continue;
       }
       diagnostics.trustedChannelMatches += 1;
@@ -274,7 +300,8 @@ export function createYouTubeProvider({
         video,
         score: score + 0.12,
         channelName: typeof author === "string" ? author : author?.name || "",
-        official
+        official: true,
+        trustReason: trust.reason
       });
     }
     ranked.sort((a, b) => b.score - a.score);
@@ -302,7 +329,8 @@ export function createYouTubeProvider({
         const actualChannel = typeof actualAuthor === "string"
           ? actualAuthor
           : actualAuthor?.name || candidate.channelName;
-        const actualOfficial = trustedChannel(actualAuthor, target.companies || []) || candidate.official;
+        const actualTrust = trustedChannel(actualAuthor, target.companies || []);
+        const actualOfficial = actualTrust.trusted || candidate.official;
         if (REJECT.test(actualTitle) || titleScore(actualTitle, target.title) < 0.75
           || !TRAILER.test(actualTitle) || !actualOfficial) {
           diagnostics.rejected.titleOrTrailerMismatch += 1;
