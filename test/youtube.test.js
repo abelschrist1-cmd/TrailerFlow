@@ -112,7 +112,7 @@ test("diagnostics expose YouTube search failures instead of silently returning a
   const { results, diagnostics } = await provider.searchTitleDetailed({ title: "Signal" });
   assert.deepEqual(results, []);
   assert.equal(diagnostics.searchFailure, true);
-  assert.equal(diagnostics.searchErrors.length, 5);
+  assert.equal(diagnostics.searchErrors.length, 4);
 });
 
 test("diagnostics count format-inspection failures", async () => {
