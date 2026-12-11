@@ -16,7 +16,7 @@ Reference: https://nuvio.tv/docs/addon-protocol.
 Provider resolution is sequential, never concurrent:
 
 1. If an IMDb ID is present, resolve IMDb first.
-2. Inspect the returned MP4/HLS playback data and keep only verified renditions at 1080p+ only.
+2. Inspect the returned MP4/HLS playback data and keep only verified renditions at 1080p+.
 3. If at least one eligible IMDb rendition exists, return IMDb only and stop.
 4. If IMDb is missing, inaccessible, too slow, or only exposes SD/480p/unknown formats, discard its candidates and query TMDB.
 5. TMDB returns associated YouTube Trailer/Teaser candidate IDs after filtering obvious fan edits/unrelated content and explicit SD/480p-or-lower labels.
@@ -48,7 +48,7 @@ When the data service is inconclusive, TrailerFlow parses the public IMDb title 
 - Classify each playback URL from MIME type, file extension, and IMDb's definition label.
 - Recognize 4K/UHD, 2K/QHD, FHD/1080p, HD/720p, and SD/480p labels.
 - A progressive 4K MP4 is selected immediately.
-- Otherwise, start with the best progressive MP4 at 720p or above.
+- Otherwise, start with the best progressive MP4 at 1080p or above.
 - Inspect at most two distinct HLS master URLs under a shared two-second budget.
 - Parse EXT-X-STREAM-INF variant resolutions; a variant must have a following URI.
 - Keep the HLS master URL, not a child rendition URL, so separate audio groups remain available.
@@ -60,7 +60,7 @@ When the data service is inconclusive, TrailerFlow parses the public IMDb title 
 - HTTP 401/403/429 or GraphQL errors pause the IMDb data-service request for 30 minutes. The title-page fallback remains eligible.
 - Two consecutive transient data-service failures pause data-service requests for five minutes.
 - IMDb HD success cache: up to 30 minutes.
-- Verified 720p fallback cache: up to five minutes.
+- Successful cache entries contain only verified 1080p+ streams.
 - Negative results: five minutes.
 - Signed URL expiry is read from Expires, expires, expire, /expire/{epoch}/, or CloudFront Policy JSON. A 15-minute margin is applied.
 
@@ -86,6 +86,6 @@ References: https://developer.themoviedb.org/docs/finding-data and https://devel
 - IMDb public-page parsing cannot reproduce Arc's in-app WebView behavior against WAF/bot challenges.
 - TMDB's video list is only a candidate index; YouTube player metadata is required to verify a 1080p+ video rendition.
 - A name-based TMDB quality label is only a ranking hint and never qualifies a candidate without independent YouTube verification.
-- The native YouTube player may adapt TMDB videos to a lower rendition based on device capability, network conditions, or player policy.
+- YouTube's player endpoint is undocumented and may change or refuse server-side requests. A 1080p+ rendition being available does not force the Nuvio player to select it if the device, network, or player policy adapts playback downward.
 - TMDB requires a user-provided API key.
 - The cache is process-local and resets on restart.
