@@ -1,0 +1,126 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createKinoCheckProvider } from "../src/providers/kinocheck.js";
+
+const video = (id, title, views = "1000") => ({
+  youtube_video_id: id,
+  youtube_channel_id: "channel",
+  title,
+  url: "https://kinocheck.com/trailer/" + id,
+  categories: ["Trailer"],
+  views
+});
+
+test("KinoCheck resolves a movie by exact TMDB ID and returns playable YouTube IDs", async () => {
+  const calls = [];
+  const fetchImpl = async url => {
+    calls.push(String(url));
+    return {
+      ok: true,
+      json: async () => ({
+        title: "Example Movie",
+        tmdb_id: 603,
+        imdb_id: "tt0110912",
+        url: "https://kinocheck.com/film/example",
+        trailer: video("abcdefghijk", "Official Theatrical Trailer"),
+        videos: [video("abcdefghijk", "Official Theatrical Trailer")]
+      })
+    };
+  };
+  const provider = createKinoCheckProvider({
+    fetchImpl,
+    inspectYoutube: async () => ({ available: true, height: 1080 })
+  });
+  const result = await provider.resolve({ tmdbId: "603", type: "movie" });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /\/movies\?tmdb_id=603/);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].ytId, "abcdefghijk");
+  assert.equal(result[0].source, "KinoCheck");
+  assert.equal(result[0].qualityVerified, false);
+  assert.match(result[0].title, /1080p observed/);
+  assert.match(result[0].description, /kinocheck.com/);
+});
+
+test("KinoCheck resolves series by IMDb ID and rejects confirmed sub-HD playback", async () => {
+  const calls = [];
+  const fetchImpl = async url => {
+    calls.push(String(url));
+    return {
+      ok: true,
+      json: async () => ({
+        title: "Example Series",
+        imdb_id: "tt1234567",
+        trailer: video("abcdefghijk", "Official Series Trailer"),
+        videos: [
+          video("abcdefghijk", "Official Series Trailer"),
+          video("lmnopqrstuv", "Official Season Trailer")
+        ]
+      })
+    };
+  };
+  const provider = createKinoCheckProvider({
+    fetchImpl,
+    inspectYoutube: async id => id === "abcdefghijk"
+      ? { available: true, height: 480 }
+      : { available: true, height: 720 }
+  });
+  const result = await provider.resolve({ imdbId: "tt1234567", type: "series", season: 2 });
+  assert.match(calls[0], /\/shows\?imdb_id=tt1234567/);
+  assert.deepEqual(result.map(item => item.ytId), ["lmnopqrstuv"]);
+  assert.match(result[0].title, /720p observed/);
+});
+
+test("KinoCheck uses TMDB to translate TVDB IDs before requesting its series endpoint", async () => {
+  const calls = [];
+  const fetchImpl = async url => {
+    const value = String(url);
+    calls.push(value);
+    if (value.includes("/find/81189?")) {
+      return { ok: true, json: async () => ({ tv_results: [{ id: 1399 }] }) };
+    }
+    if (value.includes("/shows?tmdb_id=1399")) {
+      return {
+        ok: true,
+        json: async () => ({
+          title: "Example Series",
+          tmdb_id: 1399,
+          trailer: video("abcdefghijk", "Official Series Trailer")
+        })
+      };
+    }
+    throw new Error("Unexpected URL " + value);
+  };
+  const provider = createKinoCheckProvider({
+    tmdbApiKey: "test-tmdb-key",
+    fetchImpl,
+    inspectYoutube: async () => null
+  });
+  const result = await provider.resolve({ tvdbId: "81189", type: "series" });
+  assert.equal(calls.length, 2);
+  assert.match(calls[0], /external_source=tvdb_id/);
+  assert.match(calls[1], /\/shows\?tmdb_id=1399/);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].ytId, "abcdefghijk");
+  assert.match(result[0].title, /1080p provider guarantee/);
+});
+
+test("KinoCheck rejects mismatched external IDs and non-trailer or low-quality entries", async () => {
+  const fetchImpl = async () => ({
+    ok: true,
+    json: async () => ({
+      title: "Wrong Movie",
+      tmdb_id: 999,
+      trailer: video("abcdefghijk", "Official Trailer"),
+      videos: [
+        video("lmnopqrstuv", "Official Trailer 480p"),
+        { ...video("mnopqrstuvw", "Official clip"), categories: ["Clip"] }
+      ]
+    })
+  });
+  const provider = createKinoCheckProvider({
+    fetchImpl,
+    inspectYoutube: async () => ({ available: true, height: 1080 })
+  });
+  assert.deepEqual(await provider.resolve({ tmdbId: "603", type: "movie" }), []);
+});
