@@ -106,11 +106,9 @@ export function createYouTubeProvider({
     const query = [title, year, "official trailer"].filter(Boolean).join(" ");
     const search = await client.search(query, { type: "video" });
     const ranked = rankYouTubeSearchResults(search?.videos || [], title, companies, 12);
-    const verified = [];
-
-    for (const candidate of ranked) {
+    const inspected = await Promise.all(ranked.slice(0, 8).map(async candidate => {
       const id = candidate.video.id;
-      if (!id) continue;
+      if (!id) return null;
       try {
         const info = await client.getBasicInfo(id);
         const basic = info?.basic_info || {};
@@ -118,9 +116,13 @@ export function createYouTubeProvider({
         const actualAuthor = basic.author || candidate.video.author || null;
         const actualChannel = typeof actualAuthor === "string" ? actualAuthor : actualAuthor?.name || candidate.channelName;
         const actualOfficial = trustedChannel(actualAuthor, companies) || candidate.official;
-        if (REJECT.test(actualTitle) || titleScore(actualTitle, title) < 0.75 || !TRAILER.test(actualTitle) || !actualOfficial) continue;
-        if (!has1080pFormat(info?.streaming_data)) continue;
-        verified.push({
+        if (REJECT.test(actualTitle) || titleScore(actualTitle, title) < 0.75 || !TRAILER.test(actualTitle) || !actualOfficial) return null;
+        if (!has1080pFormat(info?.streaming_data)) return null;
+        const height = Math.max(1080, ...[
+          ...(info.streaming_data?.formats || []),
+          ...(info.streaming_data?.adaptive_formats || [])
+        ].map(format => Number(format.height) || 0));
+        return {
           name: "TrailerFlow · Verified YouTube",
           title: `1080p+ verified · ${actualTitle}`,
           videoTitle: actualTitle,
@@ -129,20 +131,16 @@ export function createYouTubeProvider({
           source: "YouTube",
           type: "Trailer",
           official: true,
-          height: Math.max(1080, ...[
-            ...(info.streaming_data?.formats || []),
-            ...(info.streaming_data?.adaptive_formats || [])
-          ].map(format => Number(format.height) || 0)),
+          height,
           quality: "1080p-verified-available",
           fallback: false
-        });
-        if (verified.length >= 3) break;
-      } catch (error) {
+        };
+      } catch {
         // A candidate with inaccessible or uninspectable format metadata is not eligible.
-        continue;
+        return null;
       }
-    }
-    return verified;
+    }));
+    return inspected.filter(Boolean).slice(0, 3);
   }
 
   return {
