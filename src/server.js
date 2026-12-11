@@ -152,7 +152,8 @@ const server = createServer(async (req, res) => {
         direct: typeof item.url === "string",
         url: item.url,
         ytId: item.ytId,
-        fallback: item.fallback === true
+        fallback: item.fallback === true,
+        qualityVerified: item.qualityVerified === true
       };
       if (!candidate.url && !candidate.ytId) continue;
       const duplicate = candidates.some(existing =>
