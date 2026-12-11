@@ -228,3 +228,27 @@ test("KinoCheck accepts an exact IMDb-ID lookup when the provider omits nullable
   assert.equal(calls[0].headers["X-Api-Key"], "test-kino-key");
   assert.equal(calls[0].headers["X-Api-Host"], "api.kinocheck.com");
 });
+
+test("KinoCheck rejects a video whose embedded resource ID or media type conflicts", async () => {
+  const fetchImpl = async () => ({
+    ok: true,
+    json: async () => ({
+      tmdb_id: 603,
+      trailer: {
+        ...video("abcdefghijk", "Official Trailer"),
+        resource: { type: "show", tmdb_id: 999 }
+      },
+      videos: [
+        {
+          ...video("lmnopqrstuv", "Official Trailer"),
+          resource: { type: "movie", tmdb_id: 603 }
+        }
+      ]
+    })
+  });
+  const provider = createKinoCheckProvider({
+    fetchImpl,
+    inspectYoutube: async () => ({ available: true, height: 1080 })
+  });
+  assert.deepEqual(await provider.resolve({ tmdbId: "603", type: "movie" }), []);
+});
