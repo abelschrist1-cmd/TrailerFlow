@@ -11,6 +11,10 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: TMDB_API_KEY
+        sync: false
+      - key: YOUTUBE_API_KEY
+        sync: false
       - key: REQUEST_TIMEOUT_MS
         value: "6500"
       - key: RESOLUTION_TIMEOUT_MS
