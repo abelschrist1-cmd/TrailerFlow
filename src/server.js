@@ -4,37 +4,22 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { config } from "./config.js";
 import { parseVideoId } from "./matching/ids.js";
-import { rankCandidates } from "./matching/rank.js";
-import { resolveWithDeadline } from "./matching/provider-deadline.js";
+import { resolveTrailer } from "./matching/resolve.js";
 import { MemoryCache } from "./cache/memory-cache.js";
 import { createImdbProvider } from "./providers/imdb.js";
 import { createTmdbProvider } from "./providers/tmdb.js";
-import { createYouTubeProvider } from "./providers/youtube.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(await readFile(join(here, "../manifest.json"), "utf8"));
 const cache = new MemoryCache(config.cacheTtlSeconds);
-const providers = [
-  createImdbProvider({ timeoutMs: 4000 }),
-  createTmdbProvider({ apiKey: config.tmdbApiKey, timeoutMs: config.requestTimeoutMs }),
-  createYouTubeProvider({ tmdbApiKey: config.tmdbApiKey, timeoutMs: 4500 })
-];
-const youtubeProvider = providers.find(provider => provider.name === "YouTube Search");
-const searchWindows = new Map();
-function allowManualSearch(req) {
-  const now = Date.now();
-  const key = req.socket.remoteAddress || "unknown";
-  const recent = (searchWindows.get(key) || []).filter(timestamp => now - timestamp < 60_000);
-  if (recent.length >= 12) { searchWindows.set(key, recent); return false; }
-  recent.push(now);
-  searchWindows.set(key, recent);
-  if (searchWindows.size > 5000) {
-    for (const [address, entries] of searchWindows) {
-      if (!entries.some(timestamp => now - timestamp < 60_000)) searchWindows.delete(address);
-    }
-  }
-  return true;
-}
+
+const imdbProvider = createImdbProvider({
+  timeoutMs: Math.min(config.requestTimeoutMs, 2500)
+});
+const tmdbProvider = createTmdbProvider({
+  apiKey: config.tmdbApiKey,
+  timeoutMs: config.requestTimeoutMs
+});
 
 function sendJson(res, data, maxAge = 300, status = 200) {
   res.writeHead(status, {
@@ -43,21 +28,6 @@ function sendJson(res, data, maxAge = 300, status = 200) {
     "cache-control": `public, max-age=${maxAge}`
   });
   res.end(JSON.stringify(data));
-}
-
-
-function signedUrlTtl(url) {
-  try {
-    const parsed = new URL(url);
-    const expiry = parsed.searchParams.get("Expires")
-      || parsed.searchParams.get("expires")
-      || parsed.searchParams.get("expire");
-    if (!expiry || !/^[0-9]+$/.test(expiry)) return null;
-    const remaining = Number(expiry) - Math.floor(Date.now() / 1000) - 900;
-    return Number.isFinite(remaining) ? Math.max(60, remaining) : null;
-  } catch {
-    return null;
-  }
 }
 
 const server = createServer(async (req, res) => {
@@ -69,6 +39,7 @@ const server = createServer(async (req, res) => {
     });
     return res.end();
   }
+
   const url = new URL(req.url || "/", "http://localhost");
   if (url.pathname === "/") {
     try {
@@ -80,36 +51,22 @@ const server = createServer(async (req, res) => {
       return res.end("TrailerFlow Control Center is unavailable.");
     }
   }
+
   if (url.pathname === "/manifest.json") return sendJson(res, manifest, 3600);
   if (url.pathname === "/api/status") return sendJson(res, {
     ok: true,
     version: manifest.version,
-    providers: { imdb: true, tmdb: Boolean(config.tmdbApiKey), youtube: true },
-    youtubePolicy: { preferredHeight: 1080, minimumHeight: 720, allow720pFallback: true, rejectsBelow720p: true, requiresFormatVerification: true, uploadAgeLimit: null },
+    providers: { imdb: true, tmdb: Boolean(config.tmdbApiKey) },
+    resolutionPolicy: {
+      primary: "IMDb",
+      fallback: "TMDB",
+      imdbPreferredHeight: 1080,
+      imdbMinimumHeight: 720,
+      tmdbRequiresVerifiedResolution: false,
+      youtubeSmartSearch: false
+    },
     integration: "aiometadata-stream-v1"
   }, 30);
-  if (url.pathname === "/api/search") {
-    const title = (url.searchParams.get("title") || "").trim().slice(0, 160);
-    const year = (url.searchParams.get("year") || "").trim().slice(0, 4);
-    const type = url.searchParams.get("type") === "series" ? "series" : "movie";
-    if (!title) return sendJson(res, { error: "Enter a title to search.", results: [] }, 0, 400);
-    if (!allowManualSearch(req)) return sendJson(res, { error: "Search limit reached. Try again in a minute.", results: [] }, 0, 429);
-    
-    try {
-      const found = await youtubeProvider.searchTitleDetailed({ title, year, type });
-      return sendJson(res, { diagnostics: found.diagnostics, results: found.results.map(item => ({
-        title: item.videoTitle || item.title,
-        channel: item.channel || "YouTube",
-        quality: item.height >= 1080 ? "1080p+ rendition verified" : "720p verified fallback",
-        height: item.height,
-        ytId: item.ytId,
-        url: `https://www.youtube.com/watch?v=${encodeURIComponent(item.ytId)}`
-      })) }, 30);
-    } catch (error) {
-      console.warn("[YouTube Search UI] " + error.message);
-      return sendJson(res, { error: "YouTube search is temporarily unavailable.", results: [] }, 0, 502);
-    }
-  }
 
   const parts = url.pathname.split("/");
   if (parts.length !== 4 || parts[1] !== "stream" || !["movie", "series"].includes(parts[2]) || !parts[3].endsWith(".json")) {
@@ -126,54 +83,21 @@ const server = createServer(async (req, res) => {
   const sourceId = parsed.imdbId || (parsed.tmdbId ? `tmdb:${parsed.tmdbId}` : `tvdb:${parsed.tvdbId}`);
   const cacheKey = `${type}:${sourceId}:${parsed.season ?? ""}:${parsed.episode ?? ""}`;
   const cached = cache.get(cacheKey);
-  if (cached) return sendJson(res, { streams: cached }, cached.some(item => item.url) ? 300 : config.cacheTtlSeconds);
+  if (cached) return sendJson(res, { streams: cached }, cached.length ? 300 : 300);
 
-  let cacheTtl = config.cacheTtlSeconds;
-  const candidates = [];
-  // Resolve sources concurrently. The final selector ranks every candidate
-  // together instead of blindly preferring whichever provider was listed first.
-  const resolved = await Promise.all(providers.map(async provider => {
-    try { return await resolveWithDeadline(provider, { ...parsed, type }, {
-      defaultTimeoutMs: config.requestTimeoutMs,
-      deadlineMs: config.resolutionTimeoutMs
-    }); }
-    catch (error) { console.warn('[' + provider.name + '] ' + error.message); return []; }
-  }));
+  const resolution = await resolveTrailer({
+    parsed,
+    type,
+    imdbProvider,
+    tmdbProvider,
+    deadlineMs: config.resolutionTimeoutMs
+  });
+  const streams = resolution.streams || [];
+  const cacheTtl = streams.length
+    ? Math.max(60, Math.min(config.cacheTtlSeconds, resolution.cacheTtlSeconds || 1800))
+    : 300;
 
-  for (const result of resolved) {
-    for (const item of result) {
-      if (item.cacheTtlSeconds) cacheTtl = Math.min(cacheTtl, item.cacheTtlSeconds);
-      const candidate = {
-        name: item.name || "TrailerFlow",
-        title: item.title || "Trailer",
-        height: Number(item.height) || 0,
-        official: item.official === true,
-        trailer: item.type === "Trailer",
-        direct: typeof item.url === "string",
-        url: item.url,
-        ytId: item.ytId,
-        fallback: item.fallback === true,
-        qualityVerified: item.qualityVerified === true
-      };
-      if (!candidate.url && !candidate.ytId) continue;
-      const duplicate = candidates.some(existing =>
-        (candidate.url && existing.url === candidate.url) ||
-        (candidate.ytId && existing.ytId === candidate.ytId)
-      );
-      if (!duplicate) candidates.push(candidate);
-    }
-  }
-
-  // Use one deterministic selector for IMDb MP4/HLS and TMDB YouTube candidates.
-  const pool = rankCandidates(candidates, 4);
-
-  const streams = pool.map(item => ({
-    name: item.name,
-    title: item.title,
-    ...(item.url ? { url: item.url } : {}),
-    ...(item.ytId ? { ytId: item.ytId } : {})
-  }));
-  cache.set(cacheKey, streams, streams.length ? cacheTtl : 300);
+  cache.set(cacheKey, streams, cacheTtl);
   return sendJson(res, { streams }, streams.length ? cacheTtl : 300);
 });
 

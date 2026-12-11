@@ -263,7 +263,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
 
   return {
     name: "IMDb",
-    timeoutMs: 22_000,
+    timeoutMs: Math.min(timeoutMs + 400, 3000),
     async resolve({ imdbId }) {
       if (!/^tt\d+$/.test(imdbId)) return [];
       let result = { status: "pending" };

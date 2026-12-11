@@ -1,8 +1,8 @@
 {
   "name": "trailerflow",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": false,
-  "description": "Verified 1080p-preferred original-trailer discovery with strict 720p fallback for Nuvio",
+  "description": "IMDb-first trailer playback with permissive TMDB fallback for Nuvio",
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {
@@ -11,8 +11,7 @@
     "test": "node --test"
   },
   "dependencies": {
-    "dotenv": "^16.4.7",
-    "youtubei.js": "^18.3.0"
+    "dotenv": "^16.4.7"
   },
   "license": "MIT"
 }
