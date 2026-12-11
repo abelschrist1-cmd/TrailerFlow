@@ -53,7 +53,7 @@ export async function resolveTrailer({
         return {
           source: "IMDb",
           cacheTtlSeconds: Math.min(...imdbPool.map(item => Number(item.cacheTtlSeconds) || 300)),
-          streams: imdbPool.map(item => ({
+          streams: imdbPool.slice(0, 1).map(item => ({
             name: item.name,
             title: item.title,
             ...(item.url ? { url: item.url } : {}),
