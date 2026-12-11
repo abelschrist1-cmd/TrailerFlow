@@ -41,6 +41,7 @@ export async function resolveTrailer({
       url: item.url,
       ytId: item.ytId,
       fallback: item.fallback === true,
+      cacheTtlSeconds: item.cacheTtlSeconds,
       qualityVerified: item.qualityVerified === true
     })), 4);
 
