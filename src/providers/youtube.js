@@ -58,10 +58,24 @@ export function createYouTubeProvider({
   apiKey,
   tmdbApiKey,
   timeoutMs = 3500,
+  dailySearchLimit = 80,
   fetchImpl = fetch
 } = {}) {
+  let quotaDay = new Date().toISOString().slice(0, 10);
+  let searchesToday = 0;
+  function refreshQuota() {
+    const today = new Date().toISOString().slice(0, 10);
+    if (today !== quotaDay) { quotaDay = today; searchesToday = 0; }
+  }
+  function getQuotaStatus() {
+    refreshQuota();
+    return { limit: dailySearchLimit, used: searchesToday, remaining: Math.max(0, dailySearchLimit - searchesToday), day: quotaDay };
+  }
   async function searchTitle({ title, year, type }) {
     if (!apiKey || !title) return [];
+    refreshQuota();
+    if (searchesToday >= dailySearchLimit) return [];
+    searchesToday += 1;
     const query = [title, year, "trailer"].filter(Boolean).join(" ");
     const search = await googleFetch("search", {
       part: "snippet",
@@ -141,6 +155,7 @@ export function createYouTubeProvider({
     name: "YouTube Search",
     timeoutMs,
     searchTitle,
+    getQuotaStatus,
     async resolve(parsed) {
       if (!apiKey) return [];
       try {
