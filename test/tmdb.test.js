@@ -112,3 +112,20 @@ test("season trailers rejected by inspection trigger a series-level fallback", a
   assert.ok(calls.some(url=>url.includes("/tv/1399/videos")));
   assert.deepEqual(result.map(item=>item.ytId),["lmnopqrstuv"]);
 });
+
+test("missing TMDB season metadata falls back to the series trailer collection", async () => {
+  const calls=[];
+  const fetchImpl=async url=>{
+    const value=String(url);calls.push(value);
+    if(value.includes("/tv/1399/season/8/videos")) return {ok:false,status:404};
+    if(value.includes("/tv/1399/videos")) return {ok:true,json:async()=>({results:[
+      {site:"YouTube",key:"lmnopqrstuv",type:"Trailer",name:"Series Official Trailer"}
+    ]})};
+    throw new Error("unexpected URL "+value);
+  };
+  const provider=createTmdbProvider({apiKey:"test-key",fetchImpl});
+  const result=await provider.resolve({tmdbId:"1399",type:"series",season:8});
+  assert.ok(calls.some(url=>url.includes("/tv/1399/season/8/videos")));
+  assert.ok(calls.some(url=>url.includes("/tv/1399/videos")));
+  assert.deepEqual(result.map(item=>item.ytId),["lmnopqrstuv"]);
+});
