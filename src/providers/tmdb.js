@@ -20,11 +20,28 @@ async function tmdbFetch(path, apiKey, timeoutMs) {
 export function createTmdbProvider({ apiKey, timeoutMs }) {
   return {
     name: "TMDB",
-    async resolve({ imdbId, season }) {
+    async resolve({ imdbId, tmdbId, tvdbId, season, type }) {
       if (!apiKey) return [];
-      const found = await tmdbFetch(`/find/${encodeURIComponent(imdbId)}?external_source=imdb_id`, apiKey, timeoutMs);
-      const movie = found.movie_results?.[0];
-      const show = found.tv_results?.[0];
+      let movie = null;
+      let show = null;
+
+      // A TMDB ID is already canonical. TVDB and IMDb IDs are translated
+      // through TMDB's external-ID resolver so all three namespaces converge.
+      if (tmdbId) {
+        if (type === "movie") movie = { id: tmdbId };
+        else show = { id: tmdbId };
+      } else {
+        const externalId = imdbId || tvdbId;
+        const externalSource = imdbId ? "imdb_id" : tvdbId ? "tvdb_id" : null;
+        if (!externalId || !externalSource) return [];
+        const found = await tmdbFetch(
+          `/find/${encodeURIComponent(externalId)}?external_source=${externalSource}`,
+          apiKey,
+          timeoutMs
+        );
+        movie = found.movie_results?.[0] || null;
+        show = found.tv_results?.[0] || null;
+      }
       if (movie) {
         const data = await tmdbFetch(`/movie/${movie.id}/videos`, apiKey, timeoutMs);
         return rankVideos(data.results || []).map(v => (() => {
