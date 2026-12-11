@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { config } from "./config.js";
 import { parseVideoId } from "./matching/ids.js";
+import { rankCandidates } from "./matching/rank.js";
 import { MemoryCache } from "./cache/memory-cache.js";
 import { createImdbProvider } from "./providers/imdb.js";
 import { createTmdbProvider } from "./providers/tmdb.js";
@@ -113,18 +114,10 @@ const server = createServer(async (req, res) => {
     }
   }
 
-  // 1080p is the preferred floor. If no candidate reaches it, retain the
-  // best verified 720p/unknown-quality option rather than returning nothing.
-  const preferred = candidates.filter(item => !item.fallback && item.height >= 1080);
-  const pool = preferred.length ? preferred : candidates;
-  pool.sort((a, b) =>
-    b.height - a.height ||
-    Number(b.official) - Number(a.official) ||
-    Number(b.trailer) - Number(a.trailer) ||
-    Number(b.direct) - Number(a.direct)
-  );
+  // Use one deterministic selector for IMDb MP4/HLS and TMDB YouTube candidates.
+  const pool = rankCandidates(candidates, 4);
 
-  const streams = pool.slice(0, 4).map(item => ({
+  const streams = pool.map(item => ({
     name: item.name,
     title: item.title,
     ...(item.url ? { url: item.url } : {}),
