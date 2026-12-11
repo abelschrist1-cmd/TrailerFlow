@@ -1,7 +1,7 @@
 /**
  * Select only candidates whose playable video rendition was inspected.
  * Only verified 1080p+ passes. 720p is never eligible.
- * candidate exists. Unknown, unverified, and sub-720p sources never pass.
+ * Unknown, unverified, and sub-1080p sources never pass.
  */
 export function rankCandidates(candidates, limit = 4) {
   const unique = new Map();
