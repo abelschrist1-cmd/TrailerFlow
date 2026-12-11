@@ -42,6 +42,28 @@ test("TMDB ranks quality hints and official uploads without claiming verificatio
   assert.match(result[0].title,/2160p hint · resolution unverified/);
 });
 
+
+test("TMDB rejects confirmed 480p and SD playback but allows unknown-resolution fallback", async () => {
+  const fetchImpl=async()=>({ok:true,json:async()=>({results:[
+    {site:"YouTube",key:"abcdefghijk",type:"Trailer",name:"Official Trailer"},
+    {site:"YouTube",key:"lmnopqrstuv",type:"Trailer",name:"Official Trailer"},
+    {site:"YouTube",key:"mnopqrstuvw",type:"Trailer",name:"Official Trailer"}
+  ]})});
+  const provider=createTmdbProvider({
+    apiKey:"test-key",
+    fetchImpl,
+    inspectYoutube:async id=>{
+      if(id==="abcdefghijk") return {available:true,height:480};
+      if(id==="lmnopqrstuv") return {available:true,height:360};
+      return null;
+    }
+  });
+  const result=await provider.resolve({tmdbId:"603",type:"movie",season:null});
+  assert.deepEqual(result.map(item=>item.ytId),["mnopqrstuvw"]);
+  assert.equal(result[0].qualityVerified,false);
+  assert.match(result[0].title,/resolution unverified/i);
+});
+
 test("fan edits, reactions, clips and featurettes never enter TMDB results", async () => {
   const fetchImpl=async()=>({ok:true,json:async()=>({results:[
     {site:"YouTube",key:"fanedit0001",type:"Trailer",name:"Fan Made Trailer"},
