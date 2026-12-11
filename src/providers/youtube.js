@@ -26,8 +26,10 @@ export function inspectPlayerResponse(payload) {
 }
 
 export function createYoutubeVerifier({ fetchImpl = fetch, timeoutMs = 1600 } = {}) {
-  return async function verifyYoutube(videoId) {
+  return async function verifyYoutube(videoId, { signal: externalSignal } = {}) {
     if (!/^[A-Za-z0-9_-]{11}$/.test(String(videoId || ""))) return null;
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
     const response = await fetchImpl(PLAYER_ENDPOINT, {
       method: "POST",
       headers: {
@@ -46,7 +48,7 @@ export function createYoutubeVerifier({ fetchImpl = fetch, timeoutMs = 1600 } = 
           }
         }
       }),
-      signal: AbortSignal.timeout(timeoutMs)
+      signal
     });
     if (!response.ok) throw new Error("YouTube player verification responded " + response.status);
     const payload = await response.json();
