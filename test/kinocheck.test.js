@@ -241,7 +241,7 @@ test("KinoCheck rejects a video whose embedded resource ID or media type conflic
       videos: [
         {
           ...video("lmnopqrstuv", "Official Trailer"),
-          resource: { type: "movie", tmdb_id: 603 }
+          resource: { type: "movie", tmdb_id: 999 }
         }
       ]
     })
