@@ -152,7 +152,7 @@ test("IMDb video-page fallback is used when the title page exposes only a video 
     props:{pageProps:{aboveTheFoldData:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[]}}]}}}}
   }) + '</script>';
   const videoHtml = '<script id="__NEXT_DATA__">' + JSON.stringify({
-    props:{pageProps:{videoPlaybackData:{video:{id:"vi123456789",playbackURLs:[enc("DEF_720p")]}}}}
+    props:{pageProps:{videoPlaybackData:{video:{id:"vi123456789",playbackURLs:[enc("DEF_1080p")]}}}}
   }) + '</script>';
   const fetchImpl = async (url) => {
     const value = String(url);
