@@ -133,7 +133,8 @@ export function createKinoCheckProvider({
           official: /\bofficial\b/i.test(String(video.title || "")),
           height: observedHeight,
           qualityVerified: false,
-          resolutionVerified: observedHeight > 480,
+          resolutionVerified: observedHeight >= 720,
+          description: "Source: " + String(video.url || payload.url || "https://www.kinocheck.com/"),
           sourceUrl: String(video.url || payload.url || "https://www.kinocheck.com/")
         };
       });
