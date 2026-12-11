@@ -11,7 +11,7 @@ TrailerFlow uses a sequential source policy:
 1. **IMDb first.** Resolve the title's primary IMDb videos and inspect actual playback encodings.
 2. **Accept IMDb only at 1080p or 720p.** Prefer 1080p or higher (including 1440p and 4K). Use verified 720p only when no 1080p+ rendition is available.
 3. **Fall back to TMDB if IMDb has no usable HD trailer.** This includes an IMDb miss, inaccessible playback URL, failed format inspection, or only SD/unknown renditions.
-4. **TMDB takes over completely.** Once fallback begins, IMDb candidates are discarded. TrailerFlow returns TMDB's matching YouTube trailer/teaser entries without requiring trusted-channel verification or exact resolution metadata.
+4. **TMDB takes over completely.** Once fallback begins, IMDb candidates are discarded. TMDB's associated YouTube Trailer/Teaser entries are accepted without requiring trusted-channel verification or exact resolution metadata, provided they are not explicitly labelled SD/480p or lower.
 
 There is no YouTube smart-search engine. TrailerFlow does not run broad YouTube searches, search channel names, inspect search-result candidates, or depend on the unofficial `youtubei.js` client.
 
@@ -22,7 +22,7 @@ There is no YouTube smart-search engine. TrailerFlow does not run broad YouTube 
 - Uses IMDb's primary video metadata for the supplied IMDb title ID.
 - Inspects progressive MP4 encodings and HLS master playlists.
 - Accepts verified 1080p+ and verified 720p only.
-- Rejects SD and unknown resolutions.
+- Rejects SD/480p and unknown resolutions.
 - If IMDb cannot provide an eligible playable rendition, it is treated as unavailable and TMDB fallback begins.
 
 ### TMDB fallback
@@ -31,11 +31,14 @@ There is no YouTube smart-search engine. TrailerFlow does not run broad YouTube 
 - Supports direct TMDB IDs.
 - Uses TMDB's associated YouTube Trailer and Teaser entries.
 - Does not require the channel to be on a trusted list.
-- Does not require a resolution value or live format inspection. TMDB's `size` field is not presented as verified playback quality.
+- Does not require exact resolution metadata or live format inspection. TMDB's `size` field is not presented as verified playback quality.
+- Accepts unknown resolution so Nuvio's native YouTube player can select the best available rendition.
+- Rejects entries explicitly labelled SD, 480p/480i, 360p/360i, 240p, or 144p in their video name.
+- Ranks explicit quality hints first, then official uploads, full trailers over teasers, and newer entries. A name-based quality hint is only a ranking hint, never a verified-resolution claim.
 - Filters obvious fan-made edits, AMVs, reactions, reviews, recaps, explanations, parodies, compilations, gameplay videos, and unrelated uploads.
-- Keeps official entries and full trailers ahead of teasers where possible, but does not reject a usable entry merely because `official` is false or missing.
+- Keeps unofficial entries eligible when they otherwise match; `official=false` is not a rejection criterion.
 
-TMDB fallback results are labelled **resolution unverified**. The native Nuvio/YouTube player chooses the rendition it can play; TrailerFlow does not claim that a TMDB video is 1080p or 720p based on metadata alone.
+TMDB fallback results remain labelled **resolution unverified**. The native Nuvio/YouTube player chooses the rendition it can play; TrailerFlow does not claim that a TMDB video is 1080p or 720p based on metadata alone.
 
 ## No source mixing
 

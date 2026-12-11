@@ -1,8 +1,8 @@
 {
   "id": "com.trailerflow.nuvio",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "name": "TrailerFlow",
-  "description": "IMDb-first trailer playback with TMDB fallback.",
+  "description": "IMDb-first trailer playback with smart TMDB fallback.",
   "types": [
     "movie",
     "series"
