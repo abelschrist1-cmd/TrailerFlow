@@ -1,6 +1,6 @@
 {
   "id": "com.trailerflow.nuvio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "name": "TrailerFlow",
   "description": "Multi-ID trailer discovery with intelligent cross-provider quality ranking.",
   "types": ["movie", "series"],
