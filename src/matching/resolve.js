@@ -91,11 +91,27 @@ export async function resolveTrailer({
   // only when needed; no title-only fuzzy search is used.
   if (remainingMs > 0 && kinoCheckProvider) {
     try {
-      const kinoResults = await resolveWithDeadline(
+      let kinoResults = await resolveWithDeadline(
         kinoCheckProvider,
         { ...parsed, type },
         { defaultTimeoutMs: remainingMs, deadlineMs: remainingMs }
       );
+
+      // KinoCheck requires exactly one ID per request. Try the second exact
+      // external ID when the first lookup has no valid playable candidate.
+      const hasKinoCandidate = value => (Array.isArray(value) ? value : [])
+        .some(item => item && item.source === "KinoCheck" && item.ytId);
+      if (!hasKinoCandidate(kinoResults) && parsed.imdbId && parsed.tmdbId) {
+        elapsed = Math.max(0, now() - startedAt);
+        remainingMs = Math.max(0, Number(deadlineMs) - elapsed);
+        if (remainingMs > 0) {
+          kinoResults = await resolveWithDeadline(
+            kinoCheckProvider,
+            { ...parsed, imdbId: null, type },
+            { defaultTimeoutMs: remainingMs, deadlineMs: remainingMs }
+          );
+        }
+      }
       const seenKino = new Set();
       const kinoStreams = (Array.isArray(kinoResults) ? kinoResults : [])
         .filter(item => item && item.source === "KinoCheck" && item.ytId)
