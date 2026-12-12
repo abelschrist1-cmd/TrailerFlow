@@ -252,3 +252,22 @@ test("KinoCheck rejects a video whose embedded resource ID or media type conflic
   });
   assert.deepEqual(await provider.resolve({ tmdbId: "603", type: "movie" }), []);
 });
+
+test("KinoCheck exposes safe outcome diagnostics for an exact-ID lookup with no valid trailer", async () => {
+  const provider = createKinoCheckProvider({
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({
+        tmdb_id: 378064,
+        trailer: video("abcdefghijk", "Official clip", "1000")
+      })
+    }),
+    inspectYoutube: async () => ({ available: true, height: 1080 })
+  });
+  assert.deepEqual(await provider.resolve({ tmdbId: "378064", type: "movie" }), []);
+  const stats = provider.getStats();
+  assert.equal(stats.diagnostics.requests, 1);
+  assert.equal(stats.diagnostics.noValidCandidates, 1);
+  assert.equal(stats.diagnostics.lastOutcome, "no_valid_candidates");
+  assert.equal(stats.diagnostics.selected, 0);
+});
