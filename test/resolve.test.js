@@ -121,3 +121,41 @@ test("TMDB remains the final fallback when KinoCheck has no matching trailer", a
   assert.equal(result.source, "TMDB");
   assert.equal(result.streams[0].ytId, "tmdbfallback1");
 });
+
+
+test("confirmed MAL anime uses Tenrai first and returns one trailer", async () => {
+  let imdbCalls = 0;
+  let kinoCalls = 0;
+  let tmdbCalls = 0;
+  const result = await resolveTrailer({
+    parsed: { imdbId: "tt5323662", tmdbId: "378064", malId: "28851", season: null, episode: null },
+    type: "movie",
+    tenraiProvider: {
+      timeoutMs: 100,
+      resolve: async ({ malId }) => {
+        assert.equal(malId, "28851");
+        return [{ source: "Tenrai", ytId: "abcdefghijk", title: "Anime trailer", cacheTtlSeconds: 1800 }];
+      }
+    },
+    imdbProvider: { resolve: async () => { imdbCalls++; return [imdbStream]; } },
+    kinoCheckProvider: { resolve: async () => { kinoCalls++; return []; } },
+    tmdbProvider: { resolve: async () => { tmdbCalls++; return []; } }
+  });
+  assert.equal(result.source, "Tenrai");
+  assert.deepEqual(result.streams.map(item => item.ytId), ["abcdefghijk"]);
+  assert.equal(imdbCalls, 0);
+  assert.equal(kinoCalls, 0);
+  assert.equal(tmdbCalls, 0);
+});
+
+test("non-anime titles never call Tenrai", async () => {
+  let tenraiCalls = 0;
+  const result = await resolveTrailer({
+    parsed: { imdbId: "tt1234567", tmdbId: "603", malId: null, season: null, episode: null },
+    type: "movie",
+    tenraiProvider: { resolve: async () => { tenraiCalls++; return []; } },
+    imdbProvider: { timeoutMs: 100, resolve: async () => [imdbStream] }
+  });
+  assert.equal(result.source, "IMDb");
+  assert.equal(tenraiCalls, 0);
+});
