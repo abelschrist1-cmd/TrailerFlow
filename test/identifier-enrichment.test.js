@@ -325,5 +325,5 @@ test("type-scoped Kitsu TMDB mapping never falls back to ambiguous generic TMDB 
     imdbId:null,tmdbId:null,tvdbId:null,kitsuId:"500",malId:null,anilistId:null,anidbId:null
   },"series");
   assert.equal(result.tmdbId,null);
-  assert.deepEqual(requestedSites,["themoviedb/tv"]);
+  assert.deepEqual(requestedSites,[]);
 });
