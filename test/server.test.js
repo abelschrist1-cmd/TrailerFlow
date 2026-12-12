@@ -162,7 +162,7 @@ test("Nuvio movie stream route returns the exact streams envelope", async () => 
   const imdbProvider = {
     timeoutMs: 100,
     resolve: async () => [{
-      name: "Trailer+ · IMDb",
+      name: "TrailerPlus · IMDb",
       title: "IMDb · 1080p",
       url: "https://cdn.example/trailer.mp4",
       height: 1080,
@@ -177,7 +177,7 @@ test("Nuvio movie stream route returns the exact streams envelope", async () => 
     const payload = await response.json();
     assert.deepEqual(payload, {
       streams: [{
-        name: "Trailer+ · IMDb",
+        name: "TrailerPlus · IMDb",
         title: "IMDb · 1080p",
         url: "https://cdn.example/trailer.mp4"
       }]
@@ -240,7 +240,7 @@ test("AIOMetadata trailer bridge IMDb request returns its expected YouTube trail
       assert.equal(type, "movie");
       return [{
         source: "Tenrai",
-        name: "Trailer+ · Tenrai",
+        name: "TrailerPlus · Tenrai",
         title: "Tenrai · Official Trailer · 1080p verified",
         ytId: "abcdefghijk",
         cacheTtlSeconds: 3600
@@ -259,7 +259,7 @@ test("AIOMetadata trailer bridge IMDb request returns its expected YouTube trail
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {
       streams: [{
-        name: "Trailer+ · Tenrai",
+        name: "TrailerPlus · Tenrai",
         title: "Tenrai · Official Trailer · 1080p verified",
         ytId: "abcdefghijk"
       }]
@@ -277,7 +277,7 @@ test("AIOMetadata series trailer requests preserve the series resource type", as
     resolve: async ({ type }) => {
       requestedType = type;
       return [{
-        name: "Trailer+ · IMDb",
+        name: "TrailerPlus · IMDb",
         title: "IMDb · 1080p",
         url: "https://cdn.example/series-trailer.mp4",
         height: 1080,
@@ -291,7 +291,7 @@ test("AIOMetadata series trailer requests preserve the series resource type", as
     assert.equal(requestedType, "series");
     assert.deepEqual(await response.json(), {
       streams: [{
-        name: "Trailer+ · IMDb",
+        name: "TrailerPlus · IMDb",
         title: "IMDb · 1080p",
         url: "https://cdn.example/series-trailer.mp4"
       }]
@@ -329,7 +329,7 @@ test("AIOMetadata IMDb-only requests enrich exact TMDB and TVDB IDs before KinoC
       kinoRequest = { ...parsed };
       return [{
         source: "KinoCheck",
-        name: "Trailer+ · KinoCheck",
+        name: "TrailerPlus · KinoCheck",
         title: "KinoCheck · Official Trailer",
         ytId: "abcdefghijk"
       }];
@@ -344,7 +344,7 @@ test("AIOMetadata IMDb-only requests enrich exact TMDB and TVDB IDs before KinoC
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {
       streams: [{
-        name: "Trailer+ · KinoCheck",
+        name: "TrailerPlus · KinoCheck",
         title: "KinoCheck · Official Trailer",
         ytId: "abcdefghijk"
       }]
@@ -361,7 +361,7 @@ test("provider diagnostics expose the selected source and YouTube inspection out
   const imdbProvider = {
     timeoutMs: 100,
     resolve: async () => [{
-      name: "Trailer+ · IMDb",
+      name: "TrailerPlus · IMDb",
       title: "Official Trailer · 1080p verified",
       url: "https://cdn.example/trailer.mp4",
       height: 1080,
@@ -390,7 +390,7 @@ test("provider diagnostics expose the selected source and YouTube inspection out
 test("provider diagnostics mark unverified YouTube resolution as unknown", async () => {
   const tmdbProvider = {
     resolve: async () => [{
-      name: "Trailer+ · TMDB",
+      name: "TrailerPlus · TMDB",
       title: "Trailer · resolution unverified",
       ytId: "abcdefghijk",
       source: "TMDB"
@@ -461,7 +461,7 @@ test("AIOMetadata IMDb-only Apothecary Diaries request reaches Tenrai through TM
       assert.equal(type, "series");
       return [{
         source: "Tenrai",
-        name: "Trailer+ · Tenrai",
+        name: "TrailerPlus · Tenrai",
         title: "Tenrai · The Apothecary Diaries Official Trailer · 1080p verified",
         ytId: "abcdefghijk",
         cacheTtlSeconds: 1800
@@ -479,7 +479,7 @@ test("AIOMetadata IMDb-only Apothecary Diaries request reaches Tenrai through TM
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {
       streams: [{
-        name: "Trailer+ · Tenrai",
+        name: "TrailerPlus · Tenrai",
         title: "Tenrai · The Apothecary Diaries Official Trailer · 1080p verified",
         ytId: "abcdefghijk"
       }]
