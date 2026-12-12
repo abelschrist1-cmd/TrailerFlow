@@ -12,7 +12,7 @@ This major release strengthens the exact-ID bridge between AIOMetadata, anime da
 - AniList IDs and MAL IDs can be crosswalked through AniList’s official GraphQL API.
 - Identifier caches are bounded, expiry-aware and LRU refreshed; negative mapping results use a shorter cache lifetime.
 - Regression benchmarks cover The Apothecary Diaries, Attack on Titan and Bleach, including distinct canonical IMDb IDs and anime database identities.
-- Existing provider order, quality rules, one-stream response shape, and Nuvio/AIOMetadata integration remain compatible.
+- Provider fallback is strictly sequential: IMDb → TMDB → Tenrai (confirmed anime only) → KinoCheck.
 
 
 **An ID-aware trailer discovery and playback engine for Nuvio and AIOMetadata.**
