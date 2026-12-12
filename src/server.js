@@ -12,7 +12,6 @@ import { MemoryCache } from "./cache/memory-cache.js";
 import { SingleFlight } from "./cache/single-flight.js";
 import { createImdbProvider } from "./providers/imdb.js";
 import { createTmdbProvider } from "./providers/tmdb.js";
-import { createKinoCheckProvider } from "./providers/kinocheck.js";
 import { createTenraiProvider } from "./providers/tenrai.js";
 import { createYoutubeVerifier } from "./providers/youtube.js";
 
@@ -26,12 +25,6 @@ const defaultIdentifierResolver = createIdentifierResolver({
 });
 const defaultImdbProvider = createImdbProvider({ timeoutMs: Math.min(config.requestTimeoutMs, 6000) });
 const defaultYoutubeInspector = createYoutubeVerifier({ timeoutMs: 2500 });
-const defaultKinoCheckProvider = createKinoCheckProvider({
-  apiKey: config.kinoCheckApiKey,
-  tmdbApiKey: config.tmdbApiKey,
-  timeoutMs: Math.min(config.requestTimeoutMs, 6000),
-  inspectYoutube: defaultYoutubeInspector
-});
 const defaultTenraiProvider = createTenraiProvider({
   timeoutMs: Math.min(config.requestTimeoutMs, 4000),
   inspectYoutube: defaultYoutubeInspector
@@ -78,7 +71,6 @@ export function createTrailerFlowServer({
   rateLimiter = new TokenBucketRateLimiter(),
   singleFlightStore = defaultSingleFlight,
   imdbProvider = defaultImdbProvider,
-  kinoCheckProvider = defaultKinoCheckProvider,
   tmdbProvider = defaultTmdbProvider,
   identifierResolver = defaultIdentifierResolver,
   tenraiProvider = defaultTenraiProvider
@@ -241,7 +233,6 @@ export function createTrailerFlowServer({
       const publicImages = {
         "/logos/imdb.png": "imdb.png",
         "/logos/tmdb.png": "tmdb.png",
-        "/logos/kinocheck.png": "kinocheck.png"
       };
       if (Object.hasOwn(publicImages, url.pathname)) {
         try {
@@ -272,15 +263,13 @@ export function createTrailerFlowServer({
         providers: {
           imdb: true,
           tmdb: Boolean(appConfig.tmdbApiKey),
-          kinoCheck: true,
-          kinoCheckApiKeyConfigured: Boolean(appConfig.kinoCheckApiKey),
           youtubeResolutionInspection: true,
           tenraiAnimeTrailers: true
         },
         resolutionPolicy: {
           primary: "IMDb",
-          fallback: "TMDB → Tenrai (anime only) → KinoCheck",
-          providerOrder: ["IMDb", "TMDB", "Tenrai (confirmed anime only)", "KinoCheck"],
+          fallback: "TMDB → Tenrai (confirmed anime only)",
+          providerOrder: ["IMDb", "TMDB", "Tenrai (confirmed anime only)"],
           selectionStrategy: "sequential-first-valid-provider",
           maxStreamsPerRequest: 1,
           mixesProviders: false,
@@ -288,7 +277,7 @@ export function createTrailerFlowServer({
           imdbAllowsUnknownResolution: true,
           imdbRejectsConfirmedBelowHd: true,
           resolutionDeadlineMs: appConfig.resolutionTimeoutMs,
-          providerBudgetsMs: { idEnrichment: Math.floor(appConfig.resolutionTimeoutMs * 4500 / 26000), imdb: Math.floor(appConfig.resolutionTimeoutMs * 6500 / 26000), tmdb: Math.floor(appConfig.resolutionTimeoutMs * 5000 / 26000), tenrai: Math.floor(appConfig.resolutionTimeoutMs * 4000 / 26000), kinoCheck: Math.floor(appConfig.resolutionTimeoutMs * 6000 / 26000) },
+          providerBudgetsMs: { imdb: Math.floor(appConfig.resolutionTimeoutMs * 1800 / 5500), idEnrichment: Math.floor(appConfig.resolutionTimeoutMs * 1200 / 5500), tmdb: Math.floor(appConfig.resolutionTimeoutMs * 1500 / 5500), tenrai: Math.floor(appConfig.resolutionTimeoutMs * 1000 / 5500) },
           emptyResultCacheTtlSeconds: 45,
           tmdbRequiresVerifiedResolution: false,
           tmdbAllowsUnknownResolution: true,
@@ -305,7 +294,6 @@ export function createTrailerFlowServer({
           imdb: typeof imdbProvider?.getStats === "function" ? imdbProvider.getStats() : null,
           identifierEnrichment: typeof identifierResolver?.getStats === "function" ? identifierResolver.getStats() : null,
           tenrai: typeof tenraiProvider?.getStats === "function" ? tenraiProvider.getStats() : null,
-          kinoCheck: typeof kinoCheckProvider?.getStats === "function" ? kinoCheckProvider.getStats() : null
         },
         performance: {
           cache: cacheStore.getStats(),
@@ -359,7 +347,6 @@ export function createTrailerFlowServer({
           parsed,
           type,
           imdbProvider,
-          kinoCheckProvider,
           tmdbProvider,
           identifierResolver,
           tenraiProvider,
