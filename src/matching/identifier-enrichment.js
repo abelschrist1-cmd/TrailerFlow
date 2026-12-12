@@ -127,7 +127,7 @@ export function createIdentifierResolver({
       source === "anidb" ? ["anidb"] :
       source === "tvdb" ? ["thetvdb"] :
       source === "imdb" ? ["imdb"] :
-      source === "tmdb" ? [type === "movie" ? "themoviedb/movie" : "themoviedb/tv", "themoviedb"] : [];
+      source === "tmdb" ? [type === "movie" ? "themoviedb/movie" : "themoviedb/tv"] : [];
 
     for (const site of sites) {
       stats.kitsuMappingLookups++;
