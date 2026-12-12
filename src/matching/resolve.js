@@ -69,7 +69,7 @@ export async function resolveTrailer({
     let error = null;
     try {
       parsed = await resolveWithDeadline(
-        { timeoutMs: budget, resolve: (value, options) => identifierResolver.resolve(value, type, options) },
+        { timeoutMs: budget, resolve: value => identifierResolver.resolve(value, type, { signal: value.signal, timeoutMs: value.timeoutMs }) },
         parsed, { defaultTimeoutMs: budget, deadlineMs: budget }
       );
     } catch (caught) { error = caught; console.warn("[ID enrichment] " + safeMessage(caught)); }
