@@ -135,7 +135,7 @@ test("global request budget is a backstop across changing client addresses", asy
   });
 });
 
-test("provider logos are served as PNG assets with safe content headers", async () => {
+test("provider logos are served as correct SVG assets with safe content headers", async () => {
   await withServer({}, async base => {
     for (const name of ["imdb", "tmdb"]) {
       const response = await fetch(base + "/logos/" + name + ".svg");
