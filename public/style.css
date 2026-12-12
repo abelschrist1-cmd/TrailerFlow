@@ -11,3 +11,30 @@ footer{border-top:1px solid var(--line);padding:20px 0;color:#777;font-size:10px
 @media(max-width:700px){.wrap{width:calc(100% - 34px)}.hero{grid-template-columns:1fr;gap:28px;padding:51px 0 38px}.hero h1{font-size:49px}.section{padding:35px 0}.section-head{display:block}.section-head p{margin-top:8px}.provider{grid-template-columns:100px 1fr;gap:12px}.provider-tag{display:none}.setup{grid-template-columns:1fr;gap:15px;margin:22px 0 38px}nav{gap:15px}nav a:nth-child(2){display:none}}
 @media(max-width:420px){.wrap{width:calc(100% - 28px)}.live{font-size:10px}.hero h1{font-size:43px;letter-spacing:-2px}.intro{font-size:13px}.copy{flex-direction:column}.copy button{height:40px}.stats{grid-template-columns:1fr 1fr}.provider{grid-template-columns:82px 1fr}.provider img{max-width:74px}.provider img.kino{max-width:62px;max-height:23px}.provider img.tenrai{max-width:66px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important}}
+
+
+/* Scroll-driven presentation */
+.scroll-progress{
+  position:fixed;top:0;left:0;right:0;height:2px;z-index:20;
+  background:var(--red);transform:scaleX(0);transform-origin:left center;
+  pointer-events:none;will-change:transform;
+}
+.scroll-reveal{
+  opacity:0;transform:translate3d(0,22px,0);
+  transition:opacity .65s ease,transform .7s cubic-bezier(.2,.7,.2,1);
+}
+.scroll-reveal.is-visible{opacity:1;transform:translate3d(0,0,0)}
+.provider.scroll-reveal{transition-delay:0s}
+.provider.scroll-reveal.reveal-step-1{transition-delay:.07s}
+.provider.scroll-reveal.reveal-step-2{transition-delay:.14s}
+.provider.scroll-reveal.reveal-step-3{transition-delay:.21s}
+.hero > div.scroll-reveal{transition-duration:.8s}
+.hero-panel.scroll-reveal{transition-delay:.12s}
+@media(hover:hover){
+  .provider{transition:background .25s ease,padding-left .25s ease,border-color .25s ease}
+  .provider:hover{background:rgba(255,255,255,.018);padding-left:10px}
+}
+@media(prefers-reduced-motion:reduce){
+  .scroll-progress{display:none}
+  .scroll-reveal,.scroll-reveal.is-visible{opacity:1;transform:none;transition:none}
+}
