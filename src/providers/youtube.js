@@ -11,7 +11,7 @@ function reportedHeight(format) {
 export function inspectPlayerResponse(payload) {
   const status = payload?.playabilityStatus?.status;
   if (!status) return { available: null, height: 0, reason: "missing-playability-status" };
-  if (status !== "OK") return { available: false, height: 0, reason: status };
+  if (status !== "OK") return { available: false, height: 0, reason: status, ...(status === "UNPLAYABLE" && payload?.playabilityStatus?.reason ? { detail: String(payload.playabilityStatus.reason).slice(0, 160) } : {}) };
   const formats = [
     ...(Array.isArray(payload?.streamingData?.formats) ? payload.streamingData.formats : []),
     ...(Array.isArray(payload?.streamingData?.adaptiveFormats) ? payload.streamingData.adaptiveFormats : [])
@@ -39,10 +39,12 @@ export function createYoutubeVerifier({
   unknownCacheTtlMs = 30_000,
   unavailableCacheTtlMs = 60_000,
   maxCacheEntries = 2000,
-  now = Date.now
+  now = Date.now,
+  regionCode = process.env.YOUTUBE_REGION_CODE || "RO"
 } = {}) {
   const cache = new Map();
-  const stats = { requests: 0, upstreamRequests: 0, cacheHits: 0, invalidIds: 0 };
+  const normalizedRegionCode = /^[A-Za-z]{2}$/.test(String(regionCode)) ? String(regionCode).toUpperCase() : "RO";
+  const stats = { requests: 0, upstreamRequests: 0, cacheHits: 0, invalidIds: 0, regionCode: normalizedRegionCode };
 
   function readCache(videoId) {
     const entry = cache.get(videoId);
@@ -91,7 +93,7 @@ export function createYoutubeVerifier({
             clientName: "WEB",
             clientVersion: CLIENT_VERSION,
             hl: "en",
-            gl: "US"
+            gl: normalizedRegionCode
           }
         }
       }),
@@ -105,5 +107,6 @@ export function createYoutubeVerifier({
   }
 
   verifyYoutube.getStats = () => ({ ...stats, cachedEntries: cache.size });
+  verifyYoutube.regionCode = normalizedRegionCode;
   return verifyYoutube;
 }
