@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: trailerflow
+    name: trailerplus
     runtime: node
     plan: free
     region: frankfurt
