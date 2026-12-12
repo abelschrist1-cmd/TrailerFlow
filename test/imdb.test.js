@@ -285,5 +285,7 @@ test("IMDb GraphQL lookup propagates the resolver abort signal upstream", async 
   });
   const controller = new AbortController();
   await provider.resolve({ imdbId: "tt1234567", signal: controller.signal });
-  assert.equal(receivedSignal, controller.signal);
+  assert.ok(receivedSignal instanceof AbortSignal);
+  controller.abort(new Error("test cancellation"));
+  assert.equal(receivedSignal.aborted, true);
 });
