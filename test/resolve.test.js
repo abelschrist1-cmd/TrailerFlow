@@ -139,7 +139,7 @@ test("confirmed anime reserves a bounded Tenrai attempt while preserving TMDB fa
     tmdbProvider: { resolve: async ({ timeoutMs }) => { tmdbBudget = timeoutMs; return []; } },
     deadlineMs: 5700
   });
-  assert.equal(imdbBudget, 1600);
+  assert.equal(imdbBudget, 2500);
   assert.equal(tenraiBudget, 900);
   assert.equal(tmdbBudget, 2300);
 });
