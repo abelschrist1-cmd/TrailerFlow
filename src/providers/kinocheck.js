@@ -227,8 +227,8 @@ export function createKinoCheckProvider({
         const title = String(item.video.title || "").toLowerCase();
         const views = Math.max(0, Number(item.video.views) || 0);
         return (item.isDefault ? 1000000 : 0) +
-          (/\\bofficial\\b/.test(title) ? 10000 : 0) +
-          (/\\b(?:theatrical|final)\\s+trailer\\b/.test(title) ? 5000 : 0) +
+          (/\bofficial\b/.test(title) ? 10000 : 0) +
+          (/\b(?:theatrical|final)\s+trailer\b/.test(title) ? 5000 : 0) +
           Math.min(1000, Math.log10(Math.max(1, views)) * 100);
       };
       candidates.sort((a, b) => preInspectionScore(b) - preInspectionScore(a));
