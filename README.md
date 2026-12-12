@@ -8,7 +8,8 @@ This major release strengthens the exact-ID bridge between AIOMetadata, anime da
 
 - Reserved provider windows: 4.5s ID enrichment, 6.5s IMDb, 5s TMDB, 4s Tenrai, and 6s KinoCheck inside a 27s overall resolution deadline.
 - IMDb remains the primary provider and now accepts a valid playback URL with unknown resolution, clearly labelled unverified. Verified 1080p+ remains preferred; confirmed sub-HD renditions remain rejected.
-- Every provider attempt records elapsed time, allotted budget and outcome in /api/diagnostics.
+- Every provider attempt records elapsed time, allotted budget and outcome in `/api/diagnostics`.
+- Empty addon results are cached for only 45 seconds, so temporary upstream outages do not suppress retries for five minutes.
 - KinoCheck's IMDb-ID and TMDB-ID lookups receive separate reserved windows so one slow lookup cannot starve the other.
 - Shared YouTube inspection receives a larger window for global-first and local-region availability checks.
 
