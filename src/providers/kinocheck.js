@@ -98,6 +98,8 @@ export function createKinoCheckProvider({
   const tvdbMapCache = new Map();
   let cooldownUntil = 0;
   let lastFailure = null;
+  const diagnostics = { requests: 0, selected: 0, cooldownSkips: 0, missingIdentifier: 0, tvdbMappingMisses: 0, notFound: 0, wrongResourceType: 0, echoedIdMismatches: 0, noValidCandidates: 0, inspectedCandidates: 0, unavailableRejected: 0, subHdRejected: 0, upstreamErrors: 0, lastOutcome: "not_run" };
+  function outcome(value) { diagnostics.lastOutcome = value; }
 
   async function mapTvdbToTmdb(tvdbId, type, signal, requestBudget) {
     if (!tmdbKey || !NUMERIC_ID.test(String(tvdbId || ""))) return null;
@@ -132,10 +134,12 @@ export function createKinoCheckProvider({
     name: "KinoCheck",
     timeoutMs: budget,
     getStats() {
-      return { cooldownActive: cooldownUntil > now(), lastFailure, cachedTvdbMappings: tvdbMapCache.size };
+      return { cooldownActive: cooldownUntil > now(), lastFailure, cachedTvdbMappings: tvdbMapCache.size, diagnostics: { ...diagnostics } };
     },
     async resolve({ imdbId, tmdbId, tvdbId, type, signal, timeoutMs: requestBudgetMs }) {
-      if (!["movie", "series"].includes(type) || cooldownUntil > now()) return [];
+      diagnostics.requests++;
+      if (!["movie", "series"].includes(type)) { outcome("invalid_type"); return []; }
+      if (cooldownUntil > now()) { diagnostics.cooldownSkips++; outcome("cooldown"); return []; }
       const endpoint = type === "movie" ? "movies" : "shows";
       const params = new URLSearchParams();
       let requestedTmdbId = null;
@@ -150,9 +154,9 @@ export function createKinoCheckProvider({
         params.set("tmdb_id", requestedTmdbId);
       } else if (tvdbId && NUMERIC_ID.test(String(tvdbId))) {
         requestedTmdbId = await mapTvdbToTmdb(tvdbId, type, signal, requestBudgetMs);
-        if (!requestedTmdbId) return [];
+        if (!requestedTmdbId) { diagnostics.tvdbMappingMisses++; outcome("tvdb_mapping_miss"); return []; }
         params.set("tmdb_id", requestedTmdbId);
-      } else return [];
+      } else { diagnostics.missingIdentifier++; outcome("missing_identifier"); return []; }
 
       params.set("language", "en");
       params.set("categories", "Trailer");
@@ -166,18 +170,20 @@ export function createKinoCheckProvider({
         });
       } catch (error) {
         recordFailure(error);
+        diagnostics.upstreamErrors++;
+        outcome("upstream_error_" + (error?.status || "network"));
         throw error;
       }
-      if (!payload || !isCorrectResourceType(payload, type)) return [];
+      if (!payload) { diagnostics.notFound++; outcome("not_found"); return []; }
+      if (!isCorrectResourceType(payload, type)) { diagnostics.wrongResourceType++; outcome("resource_type_mismatch"); return []; }
 
       // Exact-ID lookup is authoritative; any echoed IDs must agree.
       const echoedImdb = returnedId(payload, "imdb_id");
       const echoedTmdb = returnedId(payload, "tmdb_id");
-      if (requestedImdbId && echoedImdb && echoedImdb !== requestedImdbId) return [];
-      if (requestedTmdbId && echoedTmdb && echoedTmdb !== requestedTmdbId) return [];
+      if ((requestedImdbId && echoedImdb && echoedImdb !== requestedImdbId) || (requestedTmdbId && echoedTmdb && echoedTmdb !== requestedTmdbId)) { diagnostics.echoedIdMismatches++; outcome("echoed_id_mismatch"); return []; }
 
       const candidates = collectCandidates(payload, type, requestedImdbId, requestedTmdbId);
-      if (!candidates.length) return [];
+      if (!candidates.length) { diagnostics.noValidCandidates++; outcome("no_valid_candidates"); return []; }
       candidates.sort((a, b) =>
         Number(b.isDefault) - Number(a.isDefault) ||
         Number(b.video.views || 0) - Number(a.video.views || 0)
@@ -187,9 +193,11 @@ export function createKinoCheckProvider({
         catch { return [item.video.youtube_video_id, null]; }
       }));
       const byId = new Map(inspected);
+      diagnostics.inspectedCandidates += inspected.length;
       const eligible = candidates.slice(0, 6).filter(item => {
         const result = byId.get(item.video.youtube_video_id);
-        if (result?.available === false) return false;
+        if (result?.available === false) { diagnostics.unavailableRejected++; return false; }
+        if (result?.available === true && Number(result.height) > 0 && Number(result.height) < 720) { diagnostics.subHdRejected++; return false; }
         if (result?.available === true && Number(result.height) > 0) return Number(result.height) >= 720;
         // Inspection outage/unknown formats remain eligible under KinoCheck's
         // published 1080p minimum, but are never labelled as verified.
@@ -199,7 +207,9 @@ export function createKinoCheckProvider({
         videoScore(a.video, byId.get(a.video.youtube_video_id), a.isDefault)
       );
       const selected = eligible[0];
-      if (!selected) return [];
+      if (!selected) { outcome("all_candidates_failed_playback_quality"); return []; }
+      diagnostics.selected++;
+      outcome("selected");
       const video = selected.video;
       const inspection = byId.get(video.youtube_video_id);
       const observedHeight = inspection?.available === true ? Number(inspection.height) || 0 : 0;
