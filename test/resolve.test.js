@@ -142,6 +142,26 @@ test("KinoCheck retries with the exact TMDB ID when its IMDb lookup has no candi
   assert.equal(requests[1].tmdbId, "603");
 });
 
+test("KinoCheck still retries the TMDB ID when its IMDb-ID request errors", async () => {
+  const requests = [];
+  const result = await resolveTrailer({
+    parsed: parsed(),
+    type: "movie",
+    imdbProvider: { timeoutMs: 100, resolve: empty },
+    tmdbProvider: { resolve: empty },
+    kinoCheckProvider: { resolve: async ids => {
+      requests.push({ ...ids });
+      if (ids.imdbId) throw new Error("IMDb-ID lookup failed");
+      return [{ source: "KinoCheck", ytId: "kinocheck07", title: "Official trailer" }];
+    } }
+  });
+  assert.equal(result.source, "KinoCheck");
+  assert.equal(result.streams[0].ytId, "kinocheck07");
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].imdbId, null);
+  assert.equal(requests[1].tmdbId, "603");
+});
+
 test("a successful provider returns exactly one stream and never mixes sources", async () => {
   const result = await resolveTrailer({
     parsed: parsed(),
