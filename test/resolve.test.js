@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { resolveTrailer } from "../src/matching/resolve.js";
+import { createImdbProvider } from "../src/providers/imdb.js";
 
 const imdbStream = {
   name: "Trailer+ · IMDb",
@@ -33,6 +34,70 @@ test("IMDb is first and stops the chain when a verified trailer is found", async
   assert.equal(result.source, "IMDb");
   assert.deepEqual(calls, ["IMDb"]);
   assert.equal(result.streams.length, 1);
+});
+
+test("IMDb receives a full primary-provider window before TMDB fallback", async () => {
+  let receivedTimeout = 0;
+  const calls = [];
+  const result = await resolveTrailer({
+    parsed: parsed(),
+    type: "movie",
+    deadlineMs: 8500,
+    imdbProvider: {
+      timeoutMs: 3000,
+      resolve: async ({ timeoutMs }) => {
+        receivedTimeout = timeoutMs;
+        calls.push("IMDb");
+        return [imdbStream];
+      }
+    },
+    tmdbProvider: { resolve: async () => { calls.push("TMDB"); return []; } }
+  });
+  assert.equal(result.source, "IMDb");
+  assert.ok(receivedTimeout >= 2800, "IMDb should receive at least 2.8 seconds");
+  assert.deepEqual(calls, ["IMDb"]);
+});
+
+test("real IMDb adapter is wired as the primary source and returns verified HD", async () => {
+  const calls = [];
+  const imdbProvider = createImdbProvider({
+    timeoutMs: 2800,
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      if (String(url).includes("graphql.imdb.com")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: { title: { primaryVideos: { edges: [{ node: {
+              id: "vi123456789",
+              playbackURLs: [{
+                url: "https://imdb-video.media-imdb.com/vi123456789/DEF_1080p.mp4",
+                videoMimeType: "MP4",
+                videoDefinition: "DEF_1080p"
+              }]
+            }}] } } }
+          })
+        };
+      }
+      throw new Error("unexpected IMDb request");
+    }
+  });
+  let tmdbCalled = false;
+  const result = await resolveTrailer({
+    parsed: parsed(),
+    type: "movie",
+    deadlineMs: 8500,
+    imdbProvider,
+    tmdbProvider: { resolve: async () => { tmdbCalled = true; return []; } },
+    tenraiProvider: { resolve: async () => [] },
+    kinoCheckProvider: { resolve: async () => [] }
+  });
+  assert.equal(result.source, "IMDb");
+  assert.equal(result.streams.length, 1);
+  assert.match(result.streams[0].url, /imdb-video\\.media-imdb\\.com/);
+  assert.equal(tmdbCalled, false);
+  assert.ok(calls.some(url => url.includes("graphql.imdb.com")));
 });
 
 test("TMDB is the first fallback after an empty IMDb result", async () => {
