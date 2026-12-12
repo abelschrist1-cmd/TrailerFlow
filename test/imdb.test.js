@@ -237,7 +237,7 @@ test("IMDb GraphQL parser retains multiple primary video candidates", () => {
 });
 
 
-test("IMDb 720p-only playback is rejected instead of returned", async () => {
+test("IMDb 720p-only playback is accepted as verified HD", async () => {
   const payload = {data:{title:{primaryVideos:{edges:[{node:{
     id:"vi123456789",playbackURLs:[enc("DEF_720p")]
   }}]}}}};
@@ -247,7 +247,10 @@ test("IMDb 720p-only playback is rejected instead of returned", async () => {
     throw new Error("unexpected request");
   };
   const provider = createImdbProvider({fetchImpl});
-  assert.deepEqual(await provider.resolve({imdbId:"tt1234567"}),[]);
+  const result = await provider.resolve({imdbId:"tt1234567"});
+  assert.equal(result.length,1);
+  assert.equal(result[0].height,720);
+  assert.equal(result[0].qualityVerified,true);
 });
 
 test("IMDb provider returns multiple candidates ordered by verified resolution", async () => {
@@ -266,9 +269,9 @@ test("IMDb provider returns multiple candidates ordered by verified resolution",
   };
   const provider = createImdbProvider({ fetchImpl });
   const result = await provider.resolve({ imdbId: "tt1234567" });
-  assert.deepEqual(result.map(item => item.height), [2160, 1080]);
+  assert.deepEqual(result.map(item => item.height), [2160, 1080, 720]);
   assert.equal(result[0].fallback, false);
-  assert.equal(result.length, 2);
+  assert.equal(result.length, 3);
   assert.equal(result[1].fallback, false);
 });
 
@@ -373,7 +376,9 @@ test("IMDb keeps a valid playback URL when its resolution metadata is unknown", 
   assert.match(result[0].url, /DEF_AUTO\.mp4$/);
 });
 
-test("IMDb does not accept a known 720p or SD rendition as an unknown fallback", async () => {
-  assert.equal(await selectPlayback({ id: "vi123456789", encodings: [enc("DEF_720p")] }, async () => { throw new Error("no HLS"); }), null);
-  assert.equal(await selectPlayback({ id: "vi123456790", encodings: [enc("DEF_SD")] }, async () => { throw new Error("no HLS"); }), null);
+test("IMDb accepts verified 720p HD but rejects confirmed SD", async () => {
+  const hd = await selectPlayback({ id: "vi123456789", encodings: [enc("DEF_720p")] }, async () => { throw new Error("no HLS"); });
+  assert.equal(hd.height,720);
+  const sd = await selectPlayback({ id: "vi123456790", encodings: [enc("DEF_SD")] }, async () => { throw new Error("no HLS"); });
+  assert.equal(sd,null);
 });

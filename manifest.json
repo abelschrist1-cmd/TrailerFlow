@@ -7,15 +7,6 @@
     "movie",
     "series"
   ],
-  "idPrefixes": [
-    "tt",
-    "tmdb:",
-    "tvdb:",
-    "kitsu:",
-    "mal:",
-    "anilist:",
-    "anidb:"
-  ],
   "resources": [
     {
       "name": "stream",

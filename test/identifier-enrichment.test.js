@@ -302,3 +302,28 @@ test("rejects a TMDB crosswalk when it resolves to a different IMDb title", asyn
   assert.equal(result.identityConflicts[0].provider, "TMDB");
   assert.equal(resolver.getStats().identityConflicts, 1);
 });
+
+test("type-scoped Kitsu TMDB mapping never falls back to ambiguous generic TMDB IDs", async () => {
+  const requestedSites = [];
+  const resolver = createIdentifierResolver({
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      if (parsed.pathname === "/api/edge/mappings") {
+        const site = parsed.searchParams.get("filter[externalSite]");
+        requestedSites.push(site);
+        if (site === "themoviedb/tv") return { ok:true, json:async()=>({data:[],included:[]}) };
+        throw new Error("Unexpected or ambiguous mapping site: " + site);
+      }
+      if (parsed.pathname === "/api/edge/anime/500") return { ok:true, json:async()=>({
+        data:{id:"500",type:"anime"},
+        included:[{id:"generic",type:"mappings",attributes:{externalSite:"themoviedb",externalId:"603"}}]
+      }) };
+      throw new Error("Unexpected request " + parsed.href);
+    }
+  });
+  const result = await resolver.resolve({
+    imdbId:null,tmdbId:null,tvdbId:null,kitsuId:"500",malId:null,anilistId:null,anidbId:null
+  },"series");
+  assert.equal(result.tmdbId,null);
+  assert.deepEqual(requestedSites,["themoviedb/tv"]);
+});

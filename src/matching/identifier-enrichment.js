@@ -189,8 +189,8 @@ export function createIdentifierResolver({
     const tvdb = firstMapping(mappings, ["thetvdb", "thetvdbseries", "tvdb"]);
     const imdb = firstMapping(mappings, ["imdb"], value => IMDB_ID.test(value));
     const tmdb = firstMapping(mappings, type === "movie"
-      ? ["themoviedbmovie", "themoviedb", "tmdb"]
-      : ["themoviedbtv", "themoviedb", "tmdb"]);
+      ? ["themoviedbmovie"]
+      : ["themoviedbtv"]);
     const mal = firstMapping(mappings, ["myanimelistanime", "myanimelist"]);
     const anilist = firstMapping(mappings, ["anilistanime", "anilist"]);
     const anidb = firstMapping(mappings, ["anidb"]);
