@@ -43,6 +43,32 @@ test("manifest advertises Nuvio stream resource and supported ID prefixes", asyn
   });
 });
 
+test("control center ships a restrictive policy and baseline browser security headers", async () => {
+  await withServer({}, async base => {
+    const response = await fetch(base + "/");
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-security-policy"), /default-src 'self'/);
+    assert.match(response.headers.get("content-security-policy"), /frame-ancestors 'none'/);
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(response.headers.get("x-frame-options"), "DENY");
+    assert.equal(response.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
+    assert.match(response.headers.get("permissions-policy"), /camera=\(\)/);
+  });
+});
+
+test("provider logos are served as PNG assets with safe content headers", async () => {
+  await withServer({}, async base => {
+    for (const name of ["imdb", "tmdb", "kinocheck"]) {
+      const response = await fetch(base + "/logos/" + name + ".png");
+      assert.equal(response.status, 200, name + " logo should exist");
+      assert.match(response.headers.get("content-type"), /image\/png/);
+      assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      assert.deepEqual(Array.from(bytes.slice(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10]);
+    }
+  });
+});
+
 test("brand mark is served as a cache-safe SVG asset", async () => {
   await withServer({}, async base => {
     const response = await fetch(base + "/logo.svg");
