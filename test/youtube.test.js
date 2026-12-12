@@ -55,7 +55,7 @@ test("verifier caches completed player inspections and exposes cache diagnostics
   assert.deepEqual(await verify("abcdefghijk"), { available: true, height: 1080 });
   assert.equal(calls, 1);
   assert.deepEqual(verify.getStats(), {
-    requests: 2, upstreamRequests: 1, cacheHits: 1, invalidIds: 0, regionCode: "RO", cachedEntries: 1
+    requests: 2, upstreamRequests: 1, cacheHits: 1, invalidIds: 0, globalChecks: 1, localFallbackChecks: 0, regionCode: "RO", cachedEntries: 1
   });
   clock += 5001;
   await verify("abcdefghijk");
@@ -76,16 +76,21 @@ test("verifier does not cache failed upstream requests", async () => {
 });
 
 
-test("verifier checks YouTube availability in the configured playback region", async () => {
-  let body;
+test("verifier checks global availability first and uses configured region as fallback", async () => {
+  const bodies = [];
   const verify = createYoutubeVerifier({
     regionCode: "ro",
     fetchImpl: async (_url, options) => {
-      body = JSON.parse(options.body);
-      return { ok: true, json: async () => ({ playabilityStatus: { status: "GEO_RESTRICTED" } }) };
+      bodies.push(JSON.parse(options.body));
+      const local = bodies.length === 2;
+      return { ok: true, json: async () => local
+        ? ({ playabilityStatus: { status: "OK" }, streamingData: { formats: [{ mimeType: "video/mp4", height: 1080 }] } })
+        : ({ playabilityStatus: { status: "GEO_RESTRICTED" } }) };
     }
   });
-  assert.deepEqual(await verify("abcdefghijk"), { available: false, height: 0, reason: "GEO_RESTRICTED" });
-  assert.equal(body.context.client.gl, "RO");
-  assert.equal(verify.getStats().regionCode, "RO");
+  assert.deepEqual(await verify("abcdefghijk"), { available: true, height: 1080, checkedRegion: "RO", fallbackFrom: "global" });
+  assert.equal("gl" in bodies[0].context.client, false);
+  assert.equal(bodies[1].context.client.gl, "RO");
+  assert.equal(verify.getStats().globalChecks, 1);
+  assert.equal(verify.getStats().localFallbackChecks, 1);
 });
