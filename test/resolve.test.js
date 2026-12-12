@@ -44,7 +44,7 @@ test("IMDb receives a full primary-provider window before TMDB fallback", async 
     type: "movie",
     deadlineMs: 27000,
     imdbProvider: {
-      timeoutMs: 3000,
+      timeoutMs: 6500,
       resolve: async ({ timeoutMs }) => {
         receivedTimeout = timeoutMs;
         calls.push("IMDb");
@@ -151,7 +151,7 @@ test("Tenrai is never queried for non-anime titles", async () => {
     } }
   });
   assert.equal(result.source, "KinoCheck");
-  assert.deepEqual(calls, ["IMDb", "TMDB", "KinoCheck IMDb", "KinoCheck TMDB"]);
+  assert.deepEqual(calls, ["IMDb", "TMDB", "KinoCheck"]);
 });
 
 test("KinoCheck is the final fallback after IMDb, TMDB and anime-only Tenrai fail", async () => {
@@ -168,7 +168,7 @@ test("KinoCheck is the final fallback after IMDb, TMDB and anime-only Tenrai fai
     } }
   });
   assert.equal(result.source, "KinoCheck");
-  assert.deepEqual(calls, ["IMDb", "TMDB", "Tenrai", "KinoCheck IMDb", "KinoCheck TMDB"]);
+  assert.deepEqual(calls, ["IMDb", "TMDB", "Tenrai", "KinoCheck"]);
 });
 
 test("provider exceptions do not prevent the next fallback from being tried", async () => {
