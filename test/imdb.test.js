@@ -271,3 +271,19 @@ test("IMDb provider returns multiple candidates ordered by verified resolution",
   assert.equal(result.length, 2);
   assert.equal(result[1].fallback, false);
 });
+
+
+test("IMDb GraphQL lookup propagates the resolver abort signal upstream", async () => {
+  let receivedSignal = null;
+  const provider = createImdbProvider({
+    fetchImpl: async (_url, options) => {
+      receivedSignal = options.signal;
+      return { ok: true, status: 200, json: async () => ({
+        data: { title: { primaryVideos: { edges: [] } } }
+      }) };
+    }
+  });
+  const controller = new AbortController();
+  await provider.resolve({ imdbId: "tt1234567", signal: controller.signal });
+  assert.equal(receivedSignal, controller.signal);
+});
