@@ -48,7 +48,7 @@ export async function resolveTrailer({
   tmdbProvider,
   identifierResolver = null,
   tenraiProvider = null,
-  deadlineMs = 4800,
+  deadlineMs = 8500,
   now = Date.now
 }) {
   const startedAt = now();
@@ -60,7 +60,7 @@ export async function resolveTrailer({
   // but reserve time for the actual provider chain.
   if (identifierResolver && typeof identifierResolver.resolve === "function") {
     const remaining = remainingBudget(startedAt, deadlineMs, now);
-    const budget = stageBudget(remaining, deadlineMs, 0.18, 1200);
+    const budget = stageBudget(remaining, deadlineMs, 0.12, 1200);
     if (budget > 0) {
       try {
         parsed = await resolveWithDeadline(
@@ -77,7 +77,7 @@ export async function resolveTrailer({
   // 1. IMDb — primary source for every supported title.
   if (parsed.imdbId && imdbProvider) {
     const remaining = remainingBudget(startedAt, deadlineMs, now);
-    const budget = stageBudget(remaining, deadlineMs, 0.22, Number(imdbProvider.timeoutMs) || 1400);
+    const budget = stageBudget(remaining, deadlineMs, 0.36, Number(imdbProvider.timeoutMs) || 3000);
     if (budget > 0) {
       try {
         const results = await resolveWithDeadline(
@@ -114,7 +114,7 @@ export async function resolveTrailer({
 
   // 2. TMDB — first fallback for every title, including anime.
   let remaining = remainingBudget(startedAt, deadlineMs, now);
-  const tmdbBudget = stageBudget(remaining, deadlineMs, 0.22, 1500);
+  const tmdbBudget = stageBudget(remaining, deadlineMs, 0.16, 1500);
   if (tmdbBudget > 0 && tmdbProvider) {
     try {
       const results = await resolveWithDeadline(
@@ -137,7 +137,7 @@ export async function resolveTrailer({
 
   // 3. Tenrai — only an exact MAL crosswalk proves anime identity.
   remaining = remainingBudget(startedAt, deadlineMs, now);
-  const tenraiBudget = stageBudget(remaining, deadlineMs, 0.16, Number(tenraiProvider?.timeoutMs) || 1200);
+  const tenraiBudget = stageBudget(remaining, deadlineMs, 0.12, Number(tenraiProvider?.timeoutMs) || 1200);
   if (tenraiBudget > 0 && parsed.malId && tenraiProvider) {
     try {
       const results = await resolveWithDeadline(

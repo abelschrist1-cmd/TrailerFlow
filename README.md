@@ -21,12 +21,12 @@ Trailer+ accepts the canonical identifier AIOMetadata places in the Stremio stre
 
 ## Provider order
 
-1. **Tenrai** — first choice for positively identified anime only. Confirmed unavailable and 480p-or-lower videos are rejected; unknown resolution is allowed and verified HD is preferred.
-2. **IMDb** — primary provider for all other titles and anime without a Tenrai result. Only independently verified 1080p or higher playback is accepted.
-3. **KinoCheck** — official-trailer fallback. Exact IMDb and TMDB lookups are attempted separately; TVDB is translated through TMDB.
-4. **TMDB** — final fallback. Explicit SD/480p-or-lower candidates and confirmed unavailable videos are rejected. Unknown resolution remains eligible and is labelled unverified.
+1. **IMDb** — primary source for every supported movie and series. Only independently verified 1080p or higher playback is accepted.
+2. **TMDB** — first fallback for every title, including anime. Explicit SD/480p-or-lower candidates and confirmed unavailable videos are rejected; unknown resolution remains eligible and is labelled unverified.
+3. **Tenrai** — attempted only after IMDb and TMDB fail, and only when a positive MAL identity confirms the title is anime. Confirmed unavailable and 480p-or-lower videos are rejected; unknown resolution is allowed and verified HD is preferred.
+4. **KinoCheck** — final exact-ID fallback for movies and series. Exact IMDb and TMDB lookups are attempted separately; TVDB is translated through TMDB.
 
-One provider wins; one trailer is returned. Provider results are never mixed.
+The first provider in this order with one valid playable candidate wins. Providers later in the chain are not queried after a successful result. One stream is returned; provider results are never mixed.
 
 ## AIOMetadata identifier compatibility
 
