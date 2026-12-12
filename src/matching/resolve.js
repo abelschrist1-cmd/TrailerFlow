@@ -28,7 +28,7 @@ export async function resolveTrailer({
   // AIOMetadata sends one canonical stream ID, even when its metadata record
   // has several provider IDs. Resolve a safe crosswalk before provider selection.
   if (identifierResolver && typeof identifierResolver.resolve === "function") {
-    const budget = Math.max(1, Math.min(1400, Number(deadlineMs) || 4800));
+    const budget = Math.max(1, Math.min(1000, Number(deadlineMs) || 4800));
     try {
       parsed = await resolveWithDeadline(
         { timeoutMs: budget, resolve: (value, options) => identifierResolver.resolve(value, type, options) },
