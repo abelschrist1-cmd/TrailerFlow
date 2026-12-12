@@ -45,7 +45,7 @@ export async function resolveTrailer({
       } catch (caught) { error = caught; console.warn("[ID enrichment] " + safeMessage(caught)); }
       attempts.push({ provider: "ID enrichment", durationMs: Math.max(0, now() - began), budgetMs: budget,
         outcome: error ? outcome(error) : "completed",
-        identifiers: { imdb: Boolean(parsed.imdbId), tmdb: Boolean(parsed.tmdbId), tvdb: Boolean(parsed.tvdbId), mal: Boolean(parsed.malId) } });
+        identifiers: { imdb: Boolean(parsed.imdbId), tmdb: Boolean(parsed.tmdbId), tvdb: Boolean(parsed.tvdbId), mal: Boolean(parsed.malId) },\n        identityConflicts: Array.isArray(parsed.identityConflicts) ? parsed.identityConflicts : [] });
     }
   }
 
