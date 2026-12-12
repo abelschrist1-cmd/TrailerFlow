@@ -47,7 +47,7 @@ function sendJson(res, data, maxAge = 300, status = 200, cacheControl = null) {
   res.end(JSON.stringify(data));
 }
 
-export function createTrailer+Server({
+export function createTrailerFlowServer({
   appManifest = manifest,
   appConfig = config,
   cacheStore = defaultCache,
@@ -195,7 +195,7 @@ export function createTrailer+Server({
 
 const invokedPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : "";
 if (invokedPath === import.meta.url) {
-  const server = createTrailer+Server();
+  const server = createTrailerFlowServer();
   server.listen(config.port, () => {
     console.log("Trailer+ listening on http://localhost:" + config.port);
   });
