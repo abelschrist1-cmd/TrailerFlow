@@ -36,7 +36,7 @@ function sendJson(res, data, maxAge = 300, status = 200, cacheControl = null) {
     "content-type": "application/json; charset=utf-8",
     "access-control-allow-origin": "*",
     "access-control-allow-methods": "GET, OPTIONS",
-    "cache-control": cacheControl || ("public, max-age=" + Math.max(0, Math.floor(maxAge)),
+    "cache-control": cacheControl || ("public, max-age=" + Math.max(0, Math.floor(maxAge))),
     "x-content-type-options": "nosniff"
   });
   res.end(JSON.stringify(data));
