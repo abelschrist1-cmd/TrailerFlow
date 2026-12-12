@@ -122,7 +122,7 @@ Use the deployed manifest URL in AIOMetadata's trailer addon settings:
 
 https://YOUR-HOST/manifest.json
 
-Existing AIOMetadata catalogs, artwork and metadata-provider choices do not need to be changed. After replacing the addon, clear AIOMetadata's cached trailer result for a test title: its default empty-answer TTL is 24 hours (configurable with TRAILER_ADDON_EMPTY_TTL).
+Existing AIOMetadata catalogs, artwork and metadata-provider choices do not need to be changed. After replacing the addon, clear AIOMetadata's cached trailer result for a test title. AIOMetadata caches successful empty answers for 24 hours by default (configurable with `TRAILER_ADDON_EMPTY_TTL`), so an earlier empty response can hide a newly working trailer until that cache expires.
 
 ## References
 
