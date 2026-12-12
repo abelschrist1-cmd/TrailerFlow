@@ -19,7 +19,6 @@ import { createYoutubeVerifier } from "./providers/youtube.js";
 const here = dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(await readFile(join(here, "../manifest.json"), "utf8"));
 const defaultCache = new MemoryCache(config.cacheTtlSeconds, config.cacheMaxEntries);
-const defaultRateLimiter = new TokenBucketRateLimiter();
 const defaultSingleFlight = new SingleFlight();
 const defaultIdentifierResolver = createIdentifierResolver({
   tmdbApiKey: config.tmdbApiKey,
@@ -76,7 +75,7 @@ export function createTrailerFlowServer({
   appManifest = manifest,
   appConfig = config,
   cacheStore = defaultCache,
-  rateLimiter = defaultRateLimiter,
+  rateLimiter = new TokenBucketRateLimiter(),
   singleFlightStore = defaultSingleFlight,
   imdbProvider = defaultImdbProvider,
   kinoCheckProvider = defaultKinoCheckProvider,
