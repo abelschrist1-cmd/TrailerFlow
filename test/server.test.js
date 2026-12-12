@@ -27,7 +27,9 @@ test("manifest advertises Nuvio stream resource and supported ID prefixes", asyn
   await withServer({}, async base => {
     const response = await fetch(base + "/manifest.json");
     assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "no-store");
     const manifest = await response.json();
+    assert.equal(manifest.version, "0.11.0");
     assert.equal(manifest.id, "com.trailerflow.nuvio");
     assert.deepEqual(manifest.types, ["movie", "series"]);
     assert.ok(manifest.resources.some(resource =>
@@ -81,6 +83,10 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     const response = await fetch(base + "/api/status");
     const status = await response.json();
     assert.equal(status.integration, "aiometadata-stream-v1");
+    const manifestResponse = await fetch(base + "/manifest.json", { cache: "no-store" });
+    const manifest = await manifestResponse.json();
+    assert.equal(status.version, manifest.version);
+    assert.equal(status.version, "0.11.0");
     assert.equal(status.providers.kinoCheck, true);
     assert.equal(status.resolutionPolicy.fallback, "KinoCheck → TMDB");
     assert.deepEqual(status.resolutionPolicy.providerOrder, ["IMDb", "KinoCheck", "TMDB"]);
