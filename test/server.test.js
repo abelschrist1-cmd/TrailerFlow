@@ -30,7 +30,7 @@ test("manifest advertises Nuvio stream resource and supported ID prefixes", asyn
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     const manifest = await response.json();
-    assert.equal(manifest.version, "5.2.0");
+    assert.equal(manifest.version, "5.3.0");
     assert.equal(manifest.id, "com.trailerflow.nuvio");
     assert.deepEqual(manifest.types, ["movie", "series"]);
     assert.ok(manifest.resources.some(resource =>
@@ -206,7 +206,7 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     const manifestResponse = await fetch(base + "/manifest.json", { cache: "no-store" });
     const manifest = await manifestResponse.json();
     assert.equal(status.version, manifest.version);
-    assert.equal(status.version, "5.2.0");
+    assert.equal(status.version, "5.3.0");
     assert.equal(status.resolutionPolicy.fallback, "TMDB → Tenrai (confirmed anime only)");
     assert.deepEqual(status.resolutionPolicy.providerOrder, ["IMDb", "TMDB", "Tenrai (confirmed anime only)"]);
     assert.equal(status.providers.tenraiAnimeTrailers, true);
