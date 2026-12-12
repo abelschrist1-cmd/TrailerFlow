@@ -269,8 +269,8 @@ export function createTrailerFlowServer({
         },
         resolutionPolicy: {
           primary: "IMDb",
-          fallback: "TMDB → Tenrai (confirmed anime only)",
-          providerOrder: ["IMDb", "TMDB", "Tenrai (confirmed anime only)"],
+          fallback: "Confirmed anime: Tenrai → TMDB; regular content: TMDB",
+          providerOrder: ["IMDb", "Tenrai (confirmed anime only)", "TMDB"],
           selectionStrategy: "sequential-first-valid-provider",
           maxStreamsPerRequest: 1,
           mixesProviders: false,
@@ -302,7 +302,7 @@ export function createTrailerFlowServer({
         },
         integration: "aiometadata-trailer-projection-v1",
         clientCompatibility: { stremioProtocol: true, nuvio: true, aiometadata: true, aiometadataDefaultTimeoutMs: 6000, responseShape: "{ streams: [] }", singleTrailer: true },
-        qualityPolicy: "prefer-verified-hd; allow-unknown-resolution; reject-confirmed-sd; tenrai-confirmed-anime-only"
+        qualityPolicy: "prefer-verified-hd; allow-unknown-resolution; reject-confirmed-sd; tenrai-confirmed-anime-only; english-dub-first-then-original-language"
       }, 0, 200, "no-store");
 
       const parts = url.pathname.split("/");
