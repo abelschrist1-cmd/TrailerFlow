@@ -1,5 +1,11 @@
 const PLAYER_ENDPOINT = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
 const CLIENT_VERSION = "2.20261210.01.00";
+const REGION_OR_ACCOUNT_SENSITIVE = new Set([
+  "GEO_RESTRICTED",
+  "AGE_CHECK_REQUIRED",
+  "LOGIN_REQUIRED",
+  "CONTENT_CHECK_REQUIRED"
+]);
 
 function reportedHeight(format) {
   const numeric = Number(format?.height);
@@ -8,10 +14,27 @@ function reportedHeight(format) {
   return match ? Number(match[1]) : 0;
 }
 
+/**
+ * Server-side YouTube checks are only a discovery hint. Geo- and
+ * account-dependent statuses are inconclusive because the viewer's device,
+ * not this server, performs the final YouTube playback resolution.
+ */
 export function inspectPlayerResponse(payload) {
   const status = payload?.playabilityStatus?.status;
   if (!status) return { available: null, height: 0, reason: "missing-playability-status" };
-  if (status !== "OK") return { available: false, height: 0, reason: status, ...(status === "UNPLAYABLE" && payload?.playabilityStatus?.reason ? { detail: String(payload.playabilityStatus.reason).slice(0, 160) } : {}) };
+  if (status !== "OK") {
+    if (REGION_OR_ACCOUNT_SENSITIVE.has(status)) {
+      return { available: null, height: 0, reason: status };
+    }
+    return {
+      available: false,
+      height: 0,
+      reason: status,
+      ...(status === "UNPLAYABLE" && payload?.playabilityStatus?.reason
+        ? { detail: String(payload.playabilityStatus.reason).slice(0, 160) }
+        : {})
+    };
+  }
   const formats = [
     ...(Array.isArray(payload?.streamingData?.formats) ? payload.streamingData.formats : []),
     ...(Array.isArray(payload?.streamingData?.adaptiveFormats) ? payload.streamingData.adaptiveFormats : [])
@@ -27,24 +50,21 @@ export function inspectPlayerResponse(payload) {
 }
 
 /**
- * YouTube inspection is shared by every discovery provider. A small bounded
- * TTL cache avoids repeatedly calling the player endpoint for the same
- * candidate when requests are retried or different providers return it.
- * Unknown results get a short TTL; confirmed availability is cached longer.
+ * Best-effort, region-independent YouTube inspection. Never sends a gl
+ * parameter and never rejects a candidate solely because the server's
+ * network/account context cannot inspect it. Final playback is device-side.
  */
 export function createYoutubeVerifier({
   fetchImpl = fetch,
-  timeoutMs = 1600,
+  timeoutMs = 1800,
   cacheTtlMs = 5 * 60_000,
   unknownCacheTtlMs = 30_000,
   unavailableCacheTtlMs = 60_000,
   maxCacheEntries = 2000,
-  now = Date.now,
-  regionCode = process.env.YOUTUBE_REGION_CODE || "RO"
+  now = Date.now
 } = {}) {
   const cache = new Map();
-  const normalizedRegionCode = /^[A-Za-z]{2}$/.test(String(regionCode)) ? String(regionCode).toUpperCase() : "RO";
-  const stats = { requests: 0, upstreamRequests: 0, cacheHits: 0, invalidIds: 0, globalChecks: 0, localFallbackChecks: 0, regionCode: normalizedRegionCode };
+  const stats = { requests: 0, upstreamRequests: 0, cacheHits: 0, invalidIds: 0 };
 
   function readCache(videoId) {
     const entry = cache.get(videoId);
@@ -78,52 +98,26 @@ export function createYoutubeVerifier({
 
     const timeoutSignal = AbortSignal.timeout(timeoutMs);
     const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
-    async function inspectInRegion(localRegion) {
-      stats.upstreamRequests++;
-      if (localRegion) stats.localFallbackChecks++;
-      else stats.globalChecks++;
-      const client = {
-        clientName: "WEB",
-        clientVersion: CLIENT_VERSION,
-        hl: "en"
-      };
-      // Omitting gl performs the default/global availability check.
-      if (localRegion) client.gl = normalizedRegionCode;
-      const response = await fetchImpl(PLAYER_ENDPOINT, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "origin": "https://www.youtube.com",
-          "user-agent": "Mozilla/5.0"
-        },
-        body: JSON.stringify({ videoId, context: { client } }),
-        signal
-      });
-      if (!response.ok) throw new Error("YouTube player verification responded " + response.status);
-      return inspectPlayerResponse(await response.json());
-    }
-
-    let result = await inspectInRegion(false);
-    // If the default/global check is inconclusive or geo-blocked, retry in
-    // the configured local playback region before rejecting the candidate.
-    if (result.available !== true && !signal.aborted) {
-      try {
-        const localResult = await inspectInRegion(true);
-        if (localResult.available === true || result.reason === "GEO_RESTRICTED" || result.reason === "AGE_CHECK_REQUIRED") {
-          result = { ...localResult, checkedRegion: normalizedRegionCode, fallbackFrom: "global" };
-        } else {
-          result = { ...result, localFallback: localResult };
-        }
-      } catch (error) {
-        if (result.available === false) result = { ...result, localFallbackError: String(error?.message || error).slice(0, 120) };
-      }
-    }
+    stats.upstreamRequests++;
+    const response = await fetchImpl(PLAYER_ENDPOINT, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "origin": "https://www.youtube.com",
+        "user-agent": "Mozilla/5.0"
+      },
+      body: JSON.stringify({
+        videoId,
+        context: { client: { clientName: "WEB", clientVersion: CLIENT_VERSION, hl: "en" } }
+      }),
+      signal
+    });
+    if (!response.ok) throw new Error("YouTube player verification responded " + response.status);
+    const result = inspectPlayerResponse(await response.json());
     if (!signal.aborted) writeCache(videoId, result);
     return result;
   }
 
   verifyYoutube.getStats = () => ({ ...stats, cachedEntries: cache.size });
-  verifyYoutube.regionCode = normalizedRegionCode;
-  verifyYoutube.availabilityStrategy = "global-first-local-fallback";
   return verifyYoutube;
 }
