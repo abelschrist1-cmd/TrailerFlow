@@ -255,6 +255,14 @@ export function createIdentifierResolver({
         result.kitsuId = kitsuId;
         const mappings = await kitsuMappings(kitsuId, signal).catch(() => []);
         applyKitsuMappings(result, mappings, type);
+        // Kitsu may have supplied the IMDb/TVDB crosswalk only after its
+        // details request. Resolve TMDB from those newly discovered IDs too.
+        if (!result.tmdbId && result.imdbId) {
+          result.tmdbId = await tmdbFind(result.imdbId, "imdb_id", type, signal).catch(() => null);
+        }
+        if (!result.tmdbId && result.tvdbId && type === "series") {
+          result.tmdbId = await tmdbFind(result.tvdbId, "tvdb_id", type, signal).catch(() => null);
+        }
       }
 
       if (result.tmdbId && (!result.imdbId || !result.tvdbId)) {
