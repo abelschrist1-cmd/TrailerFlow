@@ -137,7 +137,7 @@ test("global request budget is a backstop across changing client addresses", asy
 
 test("provider logos are served as PNG assets with safe content headers", async () => {
   await withServer({}, async base => {
-    for (const name of ["imdb", "tmdb", "kinocheck"]) {
+    for (const name of ["imdb", "tmdb"]) {
       const response = await fetch(base + "/logos/" + name + ".png");
       assert.equal(response.status, 200, name + " logo should exist");
       assert.match(response.headers.get("content-type"), /image\/png/);
@@ -202,9 +202,8 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     const manifest = await manifestResponse.json();
     assert.equal(status.version, manifest.version);
     assert.equal(status.version, "5.0.0");
-    assert.equal(status.providers.kinoCheck, true);
-    assert.equal(status.resolutionPolicy.fallback, "TMDB → Tenrai (anime only) → KinoCheck");
-    assert.deepEqual(status.resolutionPolicy.providerOrder, ["IMDb", "TMDB", "Tenrai (confirmed anime only)", "KinoCheck"]);
+    assert.equal(status.resolutionPolicy.fallback, "TMDB → Tenrai (confirmed anime only)");
+    assert.deepEqual(status.resolutionPolicy.providerOrder, ["IMDb", "TMDB", "Tenrai (confirmed anime only)"]);
     assert.equal(status.providers.tenraiAnimeTrailers, true);
     assert.ok(status.providerHealth.imdb);
     assert.ok(status.providerHealth.identifierEnrichment);
@@ -214,7 +213,6 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     assert.equal(status.resolutionPolicy.tenraiAnimeAllowsUnknownResolution, true);
     assert.equal(status.resolutionPolicy.maxStreamsPerRequest, 1);
     assert.equal(status.resolutionPolicy.mixesProviders, false);
-    assert.equal(typeof status.providerHealth.kinoCheck.cooldownActive, "boolean");
     assert.equal(status.resolutionPolicy.imdbPreferredVerifiedHeight, 1080);
     assert.equal(status.resolutionPolicy.imdbAllowsUnknownResolution, true);
     assert.equal(status.resolutionPolicy.tmdbAllowsUnknownResolution, true);
@@ -300,62 +298,39 @@ test("AIOMetadata series trailer requests preserve the series resource type", as
 });
 
 
-test("AIOMetadata IMDb-only requests enrich exact TMDB and TVDB IDs before KinoCheck fallback", async () => {
-  const mappingRequests = [];
-  const identifierResolver = (await import("../src/matching/identifier-enrichment.js"))
-    .createIdentifierResolver({
-      tmdbApiKey: "test-key",
-      timeoutMs: 700,
-      fetchImpl: async url => {
-        const parsed = new URL(url);
-        mappingRequests.push(parsed);
-        if (parsed.hostname === "kitsu.io") {
-          return { ok: true, json: async () => ({ data: [], included: [] }) };
-        }
-        if (parsed.pathname === "/3/find/tt0944947") {
-          assert.equal(parsed.searchParams.get("external_source"), "imdb_id");
-          return { ok: true, json: async () => ({ movie_results: [{ id: 603 }] }) };
-        }
-        if (parsed.pathname === "/3/movie/603/external_ids") {
-          return { ok: true, json: async () => ({ imdb_id: "tt0944947", tvdb_id: 81189 }) };
-        }
-        throw new Error("Unexpected identifier lookup: " + parsed.href);
-      }
-    });
-  let kinoRequest = null;
-  const kinoCheckProvider = {
-    timeoutMs: 100,
+test("AIOMetadata IMDb-only requests fall back to TMDB using the enriched exact ID", async () => {
+  let tmdbRequest = null;
+  const identifierResolver = {
+    resolve: async parsed => ({ ...parsed, tmdbId: "603", tvdbId: "81189" })
+  };
+  const tmdbProvider = {
     resolve: async parsed => {
-      kinoRequest = { ...parsed };
+      tmdbRequest = { ...parsed };
       return [{
-        source: "KinoCheck",
-        name: "TrailerPlus · KinoCheck",
-        title: "KinoCheck · Official Trailer",
-        ytId: "abcdefghijk"
+        source: "TMDB", name: "TrailerPlus · TMDB",
+        title: "TMDB · Official Trailer", ytId: "abcdefghijk"
       }];
     }
   };
   await withServer({
     identifierResolver,
     imdbProvider: { timeoutMs: 100, resolve: async () => [] },
-    kinoCheckProvider
+    tmdbProvider
   }, async base => {
     const response = await fetch(base + "/stream/movie/tt0944947.json");
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), {
       streams: [{
-        name: "TrailerPlus · KinoCheck",
-        title: "KinoCheck · Official Trailer",
+        name: "TrailerPlus · TMDB",
+        title: "TMDB · Official Trailer",
         ytId: "abcdefghijk"
       }]
     });
   });
-  assert.equal(kinoRequest.imdbId, "tt0944947");
-  assert.equal(kinoRequest.tmdbId, "603");
-  assert.equal(kinoRequest.tvdbId, "81189");
-  assert.ok(mappingRequests.some(url => url.pathname === "/3/find/tt0944947"));
+  assert.equal(tmdbRequest.imdbId, "tt0944947");
+  assert.equal(tmdbRequest.tmdbId, "603");
+  assert.equal(tmdbRequest.tvdbId, "81189");
 });
-
 
 test("provider diagnostics expose the selected source and YouTube inspection outcome", async () => {
   const imdbProvider = {
@@ -399,7 +374,6 @@ test("provider diagnostics mark unverified YouTube resolution as unknown", async
   await withServer({
     identifierResolver: null,
     imdbProvider: { resolve: async () => [] },
-    kinoCheckProvider: { resolve: async () => [] },
     tmdbProvider
   }, async base => {
     await fetch(base + "/stream/movie/tmdb:603.json");
