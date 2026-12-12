@@ -286,3 +286,60 @@ test("AIOMetadata series trailer requests preserve the series resource type", as
     });
   });
 });
+
+
+test("AIOMetadata IMDb-only requests enrich exact TMDB and TVDB IDs before KinoCheck fallback", async () => {
+  const mappingRequests = [];
+  const identifierResolver = (await import("../src/matching/identifier-enrichment.js"))
+    .createIdentifierResolver({
+      tmdbApiKey: "test-key",
+      timeoutMs: 700,
+      fetchImpl: async url => {
+        const parsed = new URL(url);
+        mappingRequests.push(parsed);
+        if (parsed.hostname === "kitsu.io") {
+          return { ok: true, json: async () => ({ data: [], included: [] }) };
+        }
+        if (parsed.pathname === "/3/find/tt0944947") {
+          assert.equal(parsed.searchParams.get("external_source"), "imdb_id");
+          return { ok: true, json: async () => ({ movie_results: [{ id: 603 }] }) };
+        }
+        if (parsed.pathname === "/3/movie/603/external_ids") {
+          return { ok: true, json: async () => ({ imdb_id: "tt0944947", tvdb_id: 81189 }) };
+        }
+        throw new Error("Unexpected identifier lookup: " + parsed.href);
+      }
+    });
+  let kinoRequest = null;
+  const kinoCheckProvider = {
+    timeoutMs: 100,
+    resolve: async parsed => {
+      kinoRequest = { ...parsed };
+      return [{
+        source: "KinoCheck",
+        name: "Trailer+ · KinoCheck",
+        title: "KinoCheck · Official Trailer",
+        ytId: "abcdefghijk"
+      }];
+    }
+  };
+  await withServer({
+    identifierResolver,
+    imdbProvider: { timeoutMs: 100, resolve: async () => [] },
+    kinoCheckProvider
+  }, async base => {
+    const response = await fetch(base + "/stream/movie/tt0944947.json");
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      streams: [{
+        name: "Trailer+ · KinoCheck",
+        title: "KinoCheck · Official Trailer",
+        ytId: "abcdefghijk"
+      }]
+    });
+  });
+  assert.equal(kinoRequest.imdbId, "tt0944947");
+  assert.equal(kinoRequest.tmdbId, "603");
+  assert.equal(kinoRequest.tvdbId, "81189");
+  assert.ok(mappingRequests.some(url => url.pathname === "/3/find/tt0944947"));
+});
