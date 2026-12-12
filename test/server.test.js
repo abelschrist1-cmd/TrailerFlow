@@ -73,7 +73,7 @@ test("brand mark is served as a cache-safe SVG asset", async () => {
   await withServer({}, async base => {
     const response = await fetch(base + "/logo.svg");
     assert.equal(response.status, 200);
-    assert.match(response.headers.get("content-type"), /image\\/svg\\+xml/);
+    assert.match(response.headers.get("content-type"), /image\/svg\+xml/);
     assert.match(await response.text(), /<svg/);
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");
   });
