@@ -104,7 +104,7 @@ export function createTenraiProvider({
       stats.responses++;
       const promo = Array.isArray(payload?.data?.promo) ? payload.data.promo : [];
       stats.promoEntries += promo.length;
-      const candidates = collectPromoTrailers(payload).slice(0, 8);
+      const candidates = collectPromoTrailers(payload).slice(0, 4);
       stats.validCandidates += candidates.length;
       for (const video of candidates) {
         if (video.languageTier === "english") stats.englishCandidates++;
