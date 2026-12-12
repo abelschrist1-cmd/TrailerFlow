@@ -450,6 +450,7 @@ test("AIOMetadata IMDb-only Apothecary Diaries request reaches Tenrai through TM
   });
   let tenraiId = null;
   let imdbCalls = 0;
+  let tmdbCalls = 0;
   const tenraiProvider = {
     timeoutMs: 100,
     resolve: async ({ malId, type }) => {
@@ -469,7 +470,7 @@ test("AIOMetadata IMDb-only Apothecary Diaries request reaches Tenrai through TM
     tenraiProvider,
     imdbProvider: { timeoutMs: 100, resolve: async () => { imdbCalls++; return []; } },
     kinoCheckProvider: { resolve: async () => [] },
-    tmdbProvider: { resolve: async () => [] }
+    tmdbProvider: { resolve: async () => { tmdbCalls++; return []; } }
   }, async base => {
     const response = await fetch(base + "/stream/series/tt26743760.json");
     assert.equal(response.status, 200);
@@ -482,7 +483,8 @@ test("AIOMetadata IMDb-only Apothecary Diaries request reaches Tenrai through TM
     });
   });
   assert.equal(tenraiId, "54492");
-  assert.equal(imdbCalls, 0);
+  assert.equal(imdbCalls, 1);
+  assert.equal(tmdbCalls, 1);
   assert.ok(calls.some(url => url.includes("/3/find/tt26743760")));
   assert.ok(calls.some(url => url.includes("filter%5BexternalSite%5D=themoviedb%2Ftv")));
 });
