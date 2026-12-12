@@ -289,3 +289,33 @@ test("IMDb GraphQL lookup propagates the resolver abort signal upstream", async 
   controller.abort(new Error("test cancellation"));
   assert.equal(receivedSignal.aborted, true);
 });
+
+test("IMDb playback parsing rejects untrusted hosts and local-network targets", () => {
+  const result = parseImdbGraphql({
+    data: { title: { primaryVideos: { edges: [{ node: {
+      id: "vi123456789",
+      playbackURLs: [
+        { url: "https://127.0.0.1:443/private.m3u8", videoMimeType: "application/x-mpegURL" },
+        { url: "https://imdb-video.media-imdb.com.attacker.invalid/master.m3u8", videoMimeType: "application/x-mpegURL" },
+        { url: "http://imdb-video.media-imdb.com/master.m3u8", videoMimeType: "application/x-mpegURL" }
+      ]
+    }}] } } }
+  });
+  assert.equal(result.status, "pending");
+});
+
+test("IMDb HLS inspection refuses redirects outside its trusted CDN", async () => {
+  let requestOptions;
+  const selected = await selectPlayback({
+    id: "vi123456789",
+    encodings: [{ url: "https://imdb-video.media-imdb.com/master.m3u8", hls: true, mp4: false, height: 0 }]
+  }, async (_url, options) => {
+    requestOptions = options;
+    return {
+      ok: true,
+      text: async () => "#EXTM3U\\n#EXT-X-STREAM-INF:RESOLUTION=1920x1080\\n1080.m3u8"
+    };
+  });
+  assert.equal(requestOptions.redirect, "error");
+  assert.equal(selected.height, 1080);
+});
