@@ -30,7 +30,7 @@ For direct addon clients that send their own canonical IDs, Trailer+ also accept
 KinoCheck requires exactly one identifier per /movies or /shows request. Trailer+ therefore tries the strongest available exact ID, then retries with a second distinct exact ID if the first lookup has no valid candidate.
 
 - Reads the dedicated trailer resource and the videos array. KinoCheck documents that trailer may be null when no default trailer exists.
-- If the entity lookup has no usable candidate, retries the ID-filtered /trailers catalog endpoint before falling back to TMDB.
+- If the entity lookup returns no candidate records at all, retries the ID-filtered /trailers catalog endpoint before falling back to TMDB. Rejected records are not re-counted or silently bypassed.
 - Requests the Trailer category for the video list. The category filter applies to videos, not the separate trailer property.
 - Requires a valid 11-character YouTube ID and Trailer category.
 - Rejects clips, featurettes, obvious fan edits, recaps, reviews, promo spots and unrelated content.
