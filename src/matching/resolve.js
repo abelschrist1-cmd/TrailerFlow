@@ -83,7 +83,8 @@ export async function resolveTrailer({
 
   // 1. IMDb — primary. Try it immediately for normal AIOMetadata IMDb-ID requests.
   if (parsed.imdbId && imdbProvider) {
-    const budget = allocate(remaining(started, deadlineMs, now), budgets.imdb, budgets.ids + budgets.tmdb + budgets.tenrai);
+    const pendingEnrichmentReserve = parsed.imdbId ? budgets.ids : 0;
+    const budget = allocate(remaining(started, deadlineMs, now), budgets.imdb, pendingEnrichmentReserve + budgets.tmdb + budgets.tenrai);
     const imdb = await runProvider("IMDb", imdbProvider, "IMDb", { ...parsed, type }, budget);
     if (imdb) {
       const ranked = rankCandidates([{
