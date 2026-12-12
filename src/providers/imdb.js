@@ -389,7 +389,7 @@ export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = 
           source: "IMDb",
           height,
           cacheTtlSeconds: Math.min(ttl, 1800),
-          // Every returned rendition independently verifies at least 1080p.
+          // Unknown resolution remains playable but is explicitly not labelled verified.
           qualityVerified: height >= 1080,
           resolutionVerified: height >= 1080,
           fallback: false
