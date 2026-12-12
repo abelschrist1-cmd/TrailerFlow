@@ -4,7 +4,7 @@ import { resolveTrailer } from "../src/matching/resolve.js";
 import { createImdbProvider } from "../src/providers/imdb.js";
 
 const imdbStream = {
-  name: "Trailer+ · IMDb",
+  name: "TrailerPlus · IMDb",
   title: "IMDb · 1080p",
   url: "https://imdb.example/trailer.mp4",
   height: 1080,
@@ -293,4 +293,20 @@ test("provider attempts report elapsed time, allotted budget and result", async 
   assert.equal(result.attempts[1].provider, "TMDB");
   assert.equal(result.attempts[1].outcome, "candidate_found");
   assert.ok(result.attempts[1].durationMs >= 0);
+});
+
+
+test("IMDb-only AIOMetadata requests reserve Tenrai time for anime identity enrichment", async () => {
+  const calls = [];
+  const result = await resolveTrailer({
+    parsed: parsed(), type: "series", deadlineMs: 5500,
+    identifierResolver: { resolve: async value => ({ ...value, malId: "54492" }) },
+    imdbProvider: { resolve: async () => { calls.push("IMDb"); return []; } },
+    tmdbProvider: { resolve: async () => { calls.push("TMDB"); return []; } },
+    tenraiProvider: { resolve: async ({ malId }) => { calls.push("Tenrai"); assert.equal(malId, "54492"); return [{ source: "Tenrai", ytId: "tenraiaio001" }]; } },
+    kinoCheckProvider: { resolve: async () => { calls.push("KinoCheck"); return []; } }
+  });
+  assert.equal(result.source, "Tenrai");
+  assert.deepEqual(calls, ["IMDb", "TMDB", "Tenrai"]);
+  assert.ok(result.attempts.every(item => item.budgetMs > 0));
 });

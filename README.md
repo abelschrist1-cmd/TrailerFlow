@@ -1,8 +1,18 @@
-# Trailer+ 2.1.0
+# TrailerPlus 5.0.0
 
-**Version 2.1.0 — Quality-First Resolution Release**
+**Version 5.0.0 — Identity Engine & Nuvio Compatibility Release**
 
 This major release strengthens the exact-ID bridge between AIOMetadata, anime databases, trailer providers and Nuvio. It keeps the existing manifest ID and standard Nuvio stream envelope so existing addon installations can update in place.
+
+### 5.0.0 changes
+
+- Full identity-engine and Nuvio/AIOMetadata compatibility review based on the Nuvio Stremio-addon reference, the current AIOMetadata ID resolver and trailer projection implementation, and Fribb's anime crosswalk schema.
+- Public addon name changed to **TrailerPlus**. The stable manifest ID `com.trailerflow.nuvio` is intentionally preserved so existing Nuvio installs update in place.
+- The default request deadline is now 5.5 seconds to fit inside AIOMetadata's documented 6-second trailer-addon fetch timeout, leaving time for HTTP and response handling. Set `RESOLUTION_TIMEOUT_MS` higher only for clients that allow longer requests.
+- Provider windows scale to the configured overall deadline; the resolver still respects the strict IMDb → TMDB → Tenrai (confirmed anime only) → KinoCheck order.
+- Nuvio-compatible video IDs retain the series `tt…:season:episode` shape and the standard `{streams: []}` response contract.
+- Expanded diagnostics expose the provider attempt sequence, timings, outcomes, cache state and identity-enrichment feedback without returning internal errors to Nuvio.
+- Anime mapping remains type-aware: TMDB movie and TV namespaces are distinct, and Fribb's `themoviedb_id.movie` array versus `themoviedb_id.tv` scalar distinction is explicitly respected in the mapping contract.
 
 ### 2.1.0 changes
 
@@ -26,7 +36,7 @@ This major release strengthens the exact-ID bridge between AIOMetadata, anime da
 
 **An ID-aware trailer discovery and playback engine for Nuvio and AIOMetadata.**
 
-Trailer+ accepts the canonical identifier AIOMetadata places in the Stremio stream URL, enriches it into a cross-provider ID set, and returns one playable trailer from the first provider with a valid candidate.
+TrailerPlus accepts the canonical identifier AIOMetadata places in the Stremio stream URL, enriches it into a cross-provider ID set, and returns one playable trailer from the first provider with a valid candidate.
 
 ## Provider order
 
@@ -43,16 +53,16 @@ There is an important distinction between AIOMetadata's metadata IDs and what it
 
 The current AIOMetadata trailer bridge derives a title target from an IMDb ID (meta.imdb_id, meta._imdbId, or an IMDb meta.id), then requests the addon as /stream/{type}/{imdbId}.json. It does not forward the complete MetaIds object to the trailer addon. AIOMetadata's internal ID mapper can use Kitsu, MAL, AniList, AniDB, TVDB and TMDB mapping data to populate an IMDb ID before that bridge runs.
 
-Trailer+ therefore treats the incoming IMDb ID as the primary AIO contract and expands it through TMDB's exact /find and /external_ids endpoints. This recovers the associated TMDB and TVDB identifiers, allowing KinoCheck to be queried by IMDb first and TMDB second. It never uses a title-only guess.
+TrailerPlus therefore treats the incoming IMDb ID as the primary AIO contract and expands it through TMDB's exact /find and /external_ids endpoints. This recovers the associated TMDB and TVDB identifiers, allowing KinoCheck to be queried by IMDb first and TMDB second. It never uses a title-only guess.
 
-For direct addon clients that send their own canonical IDs, Trailer+ also accepts TMDB, TVDB, Kitsu, MyAnimeList, AniList and AniDB namespaces, including season/episode suffixes. Kitsu-family IDs are translated through Kitsu mappings and then TMDB where possible. These direct prefixes do not change AIOMetadata's current IMDb-only trailer bridge.
+For direct addon clients that send their own canonical IDs, TrailerPlus also accepts TMDB, TVDB, Kitsu, MyAnimeList, AniList and AniDB namespaces, including season/episode suffixes. Kitsu-family IDs are translated through Kitsu mappings and then TMDB where possible. These direct prefixes do not change AIOMetadata's current IMDb-only trailer bridge.
 
-**AIO limitation:** if AIOMetadata cannot resolve an IMDb ID for a title, its current trailer bridge does not call the trailer addon for that title. That is an upstream bridge/mapping limitation, not something Trailer+ can repair after the request was never made.
+**AIO limitation:** if AIOMetadata cannot resolve an IMDb ID for a title, its current trailer bridge does not call the trailer addon for that title. That is an upstream bridge/mapping limitation, not something TrailerPlus can repair after the request was never made.
 
 
 ## KinoCheck lookup and candidate policy
 
-KinoCheck requires exactly one identifier per /movies or /shows request. Trailer+ therefore tries the strongest available exact ID, then retries with a second distinct exact ID if the first lookup has no valid candidate.
+KinoCheck requires exactly one identifier per /movies or /shows request. TrailerPlus therefore tries the strongest available exact ID, then retries with a second distinct exact ID if the first lookup has no valid candidate.
 
 - Reads the dedicated trailer resource and the videos array. KinoCheck documents that trailer may be null when no default trailer exists.
 - If the entity lookup returns no candidate records at all, retries the ID-filtered /trailers catalog endpoint before falling back to TMDB. Rejected records are not re-counted or silently bypassed.
@@ -63,11 +73,11 @@ KinoCheck requires exactly one identifier per /movies or /shows request. Trailer
 - Inspects candidate availability and observed resolution. Confirmed unavailable and sub-HD candidates are rejected; unknown inspection remains eligible but is labelled unverified.
 - Pre-ranks candidates and inspects a wider pool of up to 12 videos, then ranks eligible candidates using observed quality, provider default selection, official wording and popularity.
 
-KinoCheck's published catalog guarantee is a minimum of 1080p, but Trailer+ does not mislabel an uninspected YouTube playback rendition as verified.
+KinoCheck's published catalog guarantee is a minimum of 1080p, but TrailerPlus does not mislabel an uninspected YouTube playback rendition as verified.
 
 ## Nuvio playback contract
 
-Trailer+ responds with the standard Stremio stream envelope and uses ytId for YouTube playback. This is the protocol's native YouTube-video identifier field; it is not replaced with a server-resolved YouTube media URL because those URLs can be short-lived and IP-bound.
+TrailerPlus responds with the standard Stremio stream envelope and uses ytId for YouTube playback. This is the protocol's native YouTube-video identifier field; it is not replaced with a server-resolved YouTube media URL because those URLs can be short-lived and IP-bound.
 
 Only one stream object is returned. Nuvio remains responsible for resolving and playing the YouTube ID in its own player.
 
@@ -81,7 +91,7 @@ Only one stream object is returned. Nuvio remains responsible for resolving and 
 
 ## Reliability and diagnostics
 
-The default resolution deadline is 27 seconds. Within it, the resolver reserves approximately 4.5 seconds for ID enrichment, 6.5 seconds for IMDb, 5 seconds for TMDB, 4 seconds for confirmed-anime Tenrai, and 6 seconds for KinoCheck. The resolver remains sequential and skips Tenrai unless a MAL ID positively confirms anime identity. Actual durations and outcomes are recorded in `/api/diagnostics`; these timings are measured from live requests, not predicted from the configured limits.
+The default resolution deadline is 5.5 seconds (AIOMetadata's trailer projection defaults to a 6-second upstream timeout). For direct Nuvio installations or AIO instances configured with a larger `TRAILER_ADDON_TIMEOUT_MS`, `RESOLUTION_TIMEOUT_MS` can be increased up to 28 seconds. Within it, the resolver reserves approximately 4.5 seconds for ID enrichment, 6.5 seconds for IMDb, 5 seconds for TMDB, 4 seconds for confirmed-anime Tenrai, and 6 seconds for KinoCheck. The resolver remains sequential and skips Tenrai unless a MAL ID positively confirms anime identity. Actual durations and outcomes are recorded in `/api/diagnostics`; these timings are measured from live requests, not predicted from the configured limits.
 
 - Single-flight resolution for concurrent requests to the same title.
 - Bounded in-memory result cache.
@@ -112,7 +122,7 @@ Use the deployed manifest URL in AIOMetadata's trailer addon settings:
 
 https://YOUR-HOST/manifest.json
 
-Existing AIOMetadata catalogs, artwork and metadata-provider choices do not need to be changed. After replacing the addon, clear AIOMetadata's cached trailer result for a test title: its default empty-answer TTL is 24 hours (configurable with TRAILER_ADDON_EMPTY_TTL).
+Existing AIOMetadata catalogs, artwork and metadata-provider choices do not need to be changed. After replacing the addon, clear AIOMetadata's cached trailer result for a test title. AIOMetadata caches successful empty answers for 24 hours by default (configurable with `TRAILER_ADDON_EMPTY_TTL`), so an earlier empty response can hide a newly working trailer until that cache expires.
 
 ## References
 

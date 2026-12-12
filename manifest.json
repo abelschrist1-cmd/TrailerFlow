@@ -1,20 +1,11 @@
 {
   "id": "com.trailerflow.nuvio",
-  "version": "2.1.0",
-  "name": "Trailer+",
-  "description": "Anime-aware trailer resolution with exact cross-provider identity mapping, smarter provider routing and Nuvio-compatible single-trailer playback.",
+  "version": "5.0.0",
+  "name": "TrailerPlus",
+  "description": "TrailerPlus — precision trailer discovery for Nuvio and AIOMetadata, with verified identity mapping and resilient provider fallback.",
   "types": [
     "movie",
     "series"
-  ],
-  "idPrefixes": [
-    "tt",
-    "tmdb:",
-    "tvdb:",
-    "kitsu:",
-    "mal:",
-    "anilist:",
-    "anidb:"
   ],
   "resources": [
     {
