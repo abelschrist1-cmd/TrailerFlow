@@ -18,6 +18,11 @@ export function createIdentifierResolver({
 } = {}) {
   const key = String(tmdbApiKey || "").trim();
   const cache = new Map();
+  const stats = {
+    requests: 0, cacheHits: 0, kitsuMappingLookups: 0,
+    kitsuMappingMatches: 0, malIdsFound: 0,
+    lastOutcome: "not_requested"
+  };
   const budget = Math.max(300, Math.min(3000, Number(timeoutMs) || 1200));
 
   async function getJson(url, signal, requestTimeout = budget) {
@@ -80,6 +85,7 @@ export function createIdentifierResolver({
       source === "imdb" ? ["imdb"] :
       source === "tmdb" ? ["themoviedb/movie", "themoviedb/tv", "themoviedb"] : [];
     for (const site of sites) {
+      stats.kitsuMappingLookups++;
       const url = new URL("https://kitsu.io/api/edge/mappings");
       url.searchParams.set("filter[externalSite]", site);
       url.searchParams.set("filter[externalId]", String(externalId));
@@ -92,21 +98,34 @@ export function createIdentifierResolver({
       const relation = item?.relationships?.item?.data;
       const anime = included.find(entry => entry?.id === relation?.id &&
         String(entry?.type || "").toLowerCase() === "anime");
-      if (anime?.id && positiveId(anime.id)) return String(anime.id);
+      if (anime?.id && positiveId(anime.id)) {
+        stats.kitsuMappingMatches++;
+        return String(anime.id);
+      }
     }
     return null;
   }
 
   return {
     timeoutMs: budget,
+    getStats() { return { ...stats }; },
     async resolve(parsed, type, { signal } = {}) {
-      if (!parsed || !["movie", "series"].includes(type)) return { ...parsed };
+      stats.requests++;
+      if (!parsed || !["movie", "series"].includes(type)) {
+        stats.lastOutcome = "invalid_input";
+        return { ...parsed };
+      }
       const inputKey = "resolved:" + type + ":" + [
         parsed.imdbId || "", parsed.tmdbId || "", parsed.tvdbId || "",
         parsed.kitsuId || "", parsed.malId || "", parsed.anilistId || "", parsed.anidbId || ""
       ].join(":");
       const cachedResult = cache.get(inputKey);
-      if (cachedResult && cachedResult.expiresAt > now()) return { ...cachedResult.value };
+      if (cachedResult && cachedResult.expiresAt > now()) {
+        stats.cacheHits++;
+        stats.lastOutcome = cachedResult.value.malId ? "cache_hit_mal_id_available" : "cache_hit_no_mal_id";
+        return { ...cachedResult.value };
+      }
+      if (parsed.malId) stats.lastOutcome = "already_has_mal_id";
       const result = { ...parsed };
       let kitsuId = positiveId(parsed.kitsuId);
       // Resolve exact external IDs directly through Kitsu mappings. This is
@@ -144,6 +163,12 @@ export function createIdentifierResolver({
         const ids = await tmdbExternalIds(result.tmdbId, type, signal).catch(() => ({}));
         if (!result.imdbId && ids.imdbId) result.imdbId = ids.imdbId;
         if (!result.tvdbId && ids.tvdbId) result.tvdbId = ids.tvdbId;
+      }
+      if (result.malId) {
+        stats.malIdsFound++;
+        stats.lastOutcome = parsed.malId ? "already_has_mal_id" : "mal_id_resolved";
+      } else {
+        stats.lastOutcome = "no_mal_mapping";
       }
       cache.set(inputKey, { value: { ...result }, expiresAt: now() + 24 * 60 * 60 * 1000 });
       if (cache.size > 1000) {
