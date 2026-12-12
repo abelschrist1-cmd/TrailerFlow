@@ -56,7 +56,7 @@ footer{padding:42px 0 34px}
 }
 .footer-links a{color:#f5f5f5;transition:color .2s ease,letter-spacing .2s ease}
 .footer-links a:hover,.footer-links a:focus-visible{color:var(--red);letter-spacing:1.5px}
-.footer-links>span{color:var(--red);font-size:12px;line-height:1}
+.footer-links>span{color:#fff;font-size:12px;line-height:1}
 @media(max-width:420px){
   footer{padding:36px 0 30px}
   .foot{gap:21px}
