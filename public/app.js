@@ -40,3 +40,40 @@ async function updateStatus(){
   }
 }
 el("copy").addEventListener("click",async()=>{const v=el("manifest");try{await navigator.clipboard.writeText(v.value);el("copy").textContent="Copied";el("toast").classList.add("show");setTimeout(()=>{el("toast").classList.remove("show");el("copy").textContent="Copy URL"},1500)}catch{v.focus();v.select();el("copy").textContent="Select URL"}});updateStatus();const statusPoll=setInterval(()=>{if(document.visibilityState==="visible")updateStatus()},30000);document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")updateStatus()});window.addEventListener("pagehide",()=>clearInterval(statusPoll),{once:true});
+
+
+// Scroll motion: progressive reveals and a lightweight reading-progress line.
+(function initScrollMotion(){
+  const reduceMotion=window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const progress=el("scrollProgress");
+  if(progress){
+    const updateProgress=()=>{
+      const scrollable=document.documentElement.scrollHeight-window.innerHeight;
+      const amount=scrollable>0?Math.min(1,Math.max(0,window.scrollY/scrollable)):0;
+      progress.style.transform="scaleX("+amount+")";
+    };
+    updateProgress();
+    window.addEventListener("scroll",updateProgress,{passive:true});
+    window.addEventListener("resize",updateProgress,{passive:true});
+  }
+  if(reduceMotion)return;
+  const targets=document.querySelectorAll(
+    ".hero > div, .hero-panel, .section-head, .provider, .setup, .status, footer .foot"
+  );
+  if(!("IntersectionObserver" in window)){
+    targets.forEach(node=>node.classList.add("is-visible"));
+    return;
+  }
+  const observer=new IntersectionObserver((entries,instance)=>{
+    entries.forEach(entry=>{
+      if(!entry.isIntersecting)return;
+      entry.target.classList.add("is-visible");
+      instance.unobserve(entry.target);
+    });
+  },{threshold:0.12,rootMargin:"0px 0px -36px 0px"});
+  targets.forEach((node,index)=>{
+    node.classList.add("scroll-reveal");
+    if(node.classList.contains("provider"))node.classList.add("reveal-step-"+Math.min(index,4));
+    observer.observe(node);
+  });
+})();
