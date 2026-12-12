@@ -289,9 +289,16 @@ export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = 
         continue;
       }
       try {
+        // Treat IDs parsed from IMDb's remote page as untrusted input even
+        // though parseVideoNode already validates their shape. Keep the
+        // request origin fixed and encode the path segment before fetching.
+        const videoId = String(candidate.id || "");
+        if (!/^vi\\d{6,}$/.test(videoId)) continue;
+        const videoUrl = new URL("https://www.imdb.com/");
+        videoUrl.pathname = "/video/" + encodeURIComponent(videoId) + "/";
         const videoHtml = await requestHtml(
           fetchImpl,
-          `https://www.imdb.com/video/${candidate.id}/`,
+          videoUrl.href,
           videoTimeoutMs,
           signal
         );
