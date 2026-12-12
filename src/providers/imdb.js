@@ -220,7 +220,7 @@ export async function selectPlayback(video, fetchImpl, externalSignal) {
 
   let best = mp4;
   let bestHeight = mp4?.height || 0;
-  let unknownFallback = video.encodings.find(item => item.height === 0 && (item.mp4 || item.hls)) || null;
+  let unknownFallback = video.encodings.find(item => item.height === 0 && item.mp4) || null;
   const hls = video.encodings.filter(item => item.hls).filter((item,index,array) =>
     array.findIndex(other => other.url === item.url) === index
   ).slice(0, 2);
