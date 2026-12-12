@@ -262,7 +262,7 @@ export function createKinoCheckProvider({
         ? observedHeight + "p observed"
         : "1080p provider guarantee · playback unverified";
       return [{
-        name: "TrailerFlow · KinoCheck",
+        name: "Trailer+ · KinoCheck",
         title: "KinoCheck · " + (video.title || payload.title || "Official trailer") + " · " + resolution,
         ytId: video.youtube_video_id,
         source: "KinoCheck",
