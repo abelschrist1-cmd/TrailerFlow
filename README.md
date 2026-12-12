@@ -74,7 +74,7 @@ Only one stream object is returned. Nuvio remains responsible for resolving and 
 
 - Single-flight resolution for concurrent requests to the same title.
 - Bounded in-memory result cache.
-- 24-hour anime mapping cache and six-hour TVDB translation cache.
+- Bounded 1,000-entry LRU crosswalk cache; positive mappings live for 24 hours and negative lookups for 15 minutes.
 - Provider deadlines and cancellation signals.
 - KinoCheck cooldown after rate limiting and upstream server errors.
 - Safe /api/status diagnostics without API keys or signed URLs.
