@@ -40,7 +40,7 @@ export function createIdentifierResolver({
     requests: 0, cacheHits: 0, kitsuMappingLookups: 0,
     kitsuMappingMatches: 0, kitsuAnimeDetails: 0,
     aniListLookups: 0, aniListMatches: 0,
-    tmdbFinds: 0, malIdsFound: 0,
+    tmdbFinds: 0, malIdsFound: 0, identityConflicts: 0,
     lastOutcome: "not_requested"
   };
   const budget = Math.max(300, Math.min(4500, Number(timeoutMs) || 1200));
@@ -223,7 +223,8 @@ export function createIdentifierResolver({
         return { ...cachedResult };
       }
 
-      const result = { ...parsed };
+      const suppliedIds = { imdbId: parsed.imdbId || null, tmdbId: parsed.tmdbId || null, tvdbId: parsed.tvdbId || null };
+      const result = { ...parsed, identityConflicts: [] };
       const aniListIds = result.anilistId && !result.malId
         ? await aniListCrosswalk(result, signal)
         : {};
@@ -265,10 +266,18 @@ export function createIdentifierResolver({
         }
       }
 
-      if (result.tmdbId && (!result.imdbId || !result.tvdbId)) {
+      if (result.tmdbId && (!result.imdbId || !result.tvdbId || suppliedIds.imdbId)) {
         const ids = await tmdbExternalIds(result.tmdbId, type, signal).catch(() => ({}));
-        if (!result.imdbId && ids.imdbId) result.imdbId = ids.imdbId;
-        if (!result.tvdbId && ids.tvdbId) result.tvdbId = ids.tvdbId;
+        if (result.imdbId && ids.imdbId && result.imdbId !== ids.imdbId) {
+          // A TMDB crosswalk that names a different IMDb title is unsafe.
+          // Quarantine the TMDB candidate instead of risking a wrong trailer.
+          result.identityConflicts.push({ provider: "TMDB", field: "imdbId", supplied: result.imdbId, mapped: ids.imdbId });
+          stats.identityConflicts++;
+          result.tmdbId = null;
+        } else {
+          if (!result.imdbId && ids.imdbId) result.imdbId = ids.imdbId;
+          if (!result.tvdbId && ids.tvdbId) result.tvdbId = ids.tvdbId;
+        }
       }
 
       if (result.malId) {
