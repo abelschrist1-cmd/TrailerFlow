@@ -1,6 +1,13 @@
 const OBVIOUSLY_UNRELATED = /\b(?:amv|fan[\s-]?(?:made|edit)|reaction|reacts|review|recap|ending explained|explained|breakdown|analysis|mashup|compilation|gameplay|walkthrough|parody|spoof|music video|opening theme|ending theme|full movie|behind the scenes|making of|featurette|interview|deleted scene|tv spot|commercial|promo|clip)\b/i;
 const LOW_QUALITY_HINT = /\b(?:SD|480p|480i|360p|360i|240p|144p)\b/i;
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
+const KINOCHECK_CHANNEL = /\bkinocheck\b/i;
+
+// Only exclude when YouTube itself identifies the uploader. A title mention
+// or missing channel metadata is not sufficient evidence to reject a trailer.
+export function isKinoCheckUploader(inspection) {
+  return typeof inspection?.authorName === "string" && KINOCHECK_CHANNEL.test(inspection.authorName);
+}
 
 function resolutionHint(video) {
   const label = String(video?.name || "").toUpperCase();
@@ -81,13 +88,14 @@ async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch, externalSig
 
 async function toStreams(videos, inspectYoutube, signal) {
   const ranked = rankVideos(videos);
-  const checks = await Promise.all(ranked.slice(0, 3).map(async video => {
+  const checks = await Promise.all(ranked.map(async video => {
     try { return [video.key, await inspectYoutube(video.key, { signal })]; }
     catch { return [video.key, null]; }
   }));
   const observed = new Map(checks);
   const eligible = ranked.filter(video => {
     const result = observed.get(video.key);
+    if (isKinoCheckUploader(result)) return false;
     const height = Number(result?.height) || 0;
     return result?.available !== false &&
       !(result?.available === true && height > 0 && height <= 480);
