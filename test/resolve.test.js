@@ -42,7 +42,7 @@ test("IMDb receives a full primary-provider window before TMDB fallback", async 
   const result = await resolveTrailer({
     parsed: parsed(),
     type: "movie",
-    deadlineMs: 8500,
+    deadlineMs: 27000,
     imdbProvider: {
       timeoutMs: 3000,
       resolve: async ({ timeoutMs }) => {
@@ -54,7 +54,7 @@ test("IMDb receives a full primary-provider window before TMDB fallback", async 
     tmdbProvider: { resolve: async () => { calls.push("TMDB"); return []; } }
   });
   assert.equal(result.source, "IMDb");
-  assert.ok(receivedTimeout >= 2800, "IMDb should receive at least 2.8 seconds");
+  assert.ok(receivedTimeout >= 6000, "IMDb should receive its reserved primary-provider window");
   assert.deepEqual(calls, ["IMDb"]);
 });
 
@@ -151,7 +151,7 @@ test("Tenrai is never queried for non-anime titles", async () => {
     } }
   });
   assert.equal(result.source, "KinoCheck");
-  assert.deepEqual(calls, ["IMDb", "TMDB", "KinoCheck"]);
+  assert.deepEqual(calls, ["IMDb", "TMDB", "KinoCheck IMDb", "KinoCheck TMDB"]);
 });
 
 test("KinoCheck is the final fallback after IMDb, TMDB and anime-only Tenrai fail", async () => {
@@ -168,7 +168,7 @@ test("KinoCheck is the final fallback after IMDb, TMDB and anime-only Tenrai fai
     } }
   });
   assert.equal(result.source, "KinoCheck");
-  assert.deepEqual(calls, ["IMDb", "TMDB", "Tenrai", "KinoCheck"]);
+  assert.deepEqual(calls, ["IMDb", "TMDB", "Tenrai", "KinoCheck IMDb", "KinoCheck TMDB"]);
 });
 
 test("provider exceptions do not prevent the next fallback from being tried", async () => {
@@ -244,7 +244,7 @@ test("a successful provider returns exactly one stream and never mixes sources",
 
 
 test("provider timeouts preserve the full fallback chain and reserve later windows", async () => {
-  const calls = [], received = {};
+  const calls = [], received = { kino: 0 };
   const never = () => new Promise(() => {});
   const result = await resolveTrailer({
     parsed: parsed({ malId: "54492" }), type: "series", deadlineMs: 27000,
@@ -252,7 +252,7 @@ test("provider timeouts preserve the full fallback chain and reserve later windo
     imdbProvider: { timeoutMs: 6500, resolve: async ({ timeoutMs }) => { calls.push("IMDb"); received.imdb = timeoutMs; return never(); } },
     tmdbProvider: { timeoutMs: 5000, resolve: async ({ timeoutMs }) => { calls.push("TMDB"); received.tmdb = timeoutMs; return never(); } },
     tenraiProvider: { timeoutMs: 4000, resolve: async ({ timeoutMs }) => { calls.push("Tenrai"); received.tenrai = timeoutMs; return never(); } },
-    kinoCheckProvider: { timeoutMs: 6000, resolve: async ({ timeoutMs }) => { calls.push("KinoCheck"); received.kino = timeoutMs; return [{ source: "KinoCheck", ytId: "kinotimeout1" }]; } }
+    kinoCheckProvider: { timeoutMs: 6000, resolve: async ({ timeoutMs, imdbId }) => { calls.push(imdbId ? "KinoCheck IMDb" : "KinoCheck TMDB"); received.kino += timeoutMs; return imdbId ? [] : [{ source: "KinoCheck", ytId: "kinotimeout1" }]; } }
   });
   assert.equal(result.source, "KinoCheck");
   assert.deepEqual(calls, ["IMDb", "TMDB", "Tenrai", "KinoCheck"]);
@@ -272,9 +272,9 @@ test("non-anime requests skip Tenrai and preserve its time for KinoCheck", async
     imdbProvider: { timeoutMs: 6500, resolve: async () => { calls.push("IMDb"); return []; } },
     tmdbProvider: { timeoutMs: 5000, resolve: async () => { calls.push("TMDB"); return []; } },
     tenraiProvider: { resolve: async () => { calls.push("Tenrai"); return []; } },
-    kinoCheckProvider: { timeoutMs: 6000, resolve: async ({ timeoutMs }) => {
-      calls.push("KinoCheck"); assert.ok(timeoutMs >= 5000);
-      return [{ source: "KinoCheck", ytId: "kinotimeout2" }];
+    kinoCheckProvider: { timeoutMs: 6000, resolve: async ({ timeoutMs, imdbId }) => {
+      calls.push(imdbId ? "KinoCheck IMDb" : "KinoCheck TMDB");
+      assert.ok(timeoutMs >= 2500); return imdbId ? [] : [{ source: "KinoCheck", ytId: "kinotimeout2" }];
     } }
   });
   assert.deepEqual(calls, ["IMDb", "TMDB", "KinoCheck"]);
