@@ -12,13 +12,10 @@ test("distinct AIOMetadata anime IDs never share a stream cache entry", async ()
     singleFlightStore: new SingleFlight(),
     identifierResolver: { resolve: async parsed => parsed },
     imdbProvider: { resolve: async () => [] },
-    kinoCheckProvider: {
-      resolve: async parsed => [{
-        source: "KinoCheck", name: "Trailer+ · KinoCheck",
-        title: "Exact anime mapping", ytId: parsed.kitsuId === "1" ? "aaaaaaaaaaa" : "bbbbbbbbbbb"
-      }]
-    },
-    tmdbProvider: { resolve: async () => [] }
+    tmdbProvider: { resolve: async parsed => [{
+      source: "TMDB", name: "TrailerPlus · TMDB",
+      title: "Exact anime mapping", ytId: parsed.kitsuId === "1" ? "aaaaaaaaaaa" : "bbbbbbbbbbb"
+    }] }
   });
   await new Promise((resolve, reject) => {
     server.once("error", reject);
