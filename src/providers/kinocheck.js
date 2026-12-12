@@ -70,7 +70,13 @@ function collectCandidates(payload, type, requestedImdbId, requestedTmdbId) {
     for (const video of payload.trailer) add(video, true);
   } else add(payload?.trailer, true);
   for (const video of Array.isArray(payload?.videos) ? payload.videos : []) add(video, false);
-  return { entries, rejections };
+  return {
+    entries,
+    rejections,
+    trailerIsNull: payload?.trailer === null,
+    trailerMissing: !Object.prototype.hasOwnProperty.call(payload || {}, "trailer"),
+    videoCount: Array.isArray(payload?.videos) ? payload.videos.length : 0
+  };
 }
 async function fetchJson(url, { fetchImpl, timeoutMs, signal, apiKey }) {
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
@@ -110,6 +116,9 @@ export function createKinoCheckProvider({
     echoedIdMismatches: 0, noValidCandidates: 0, inspectedCandidates: 0,
     unavailableRejected: 0, subHdRejected: 0, upstreamErrors: 0,
     candidateEntries: 0,
+    nullTrailerResponses: 0,
+    missingTrailerFields: 0,
+    emptyVideoResponses: 0,
     candidateRejections: Object.fromEntries(REJECTION_REASONS.map(reason => [reason, 0])),
     lastOutcome: "not_run"
   };
@@ -198,11 +207,19 @@ export function createKinoCheckProvider({
 
       const collected = collectCandidates(payload, type, requestedImdbId, requestedTmdbId);
       const candidates = collected.entries;
+      if (collected.trailerIsNull) diagnostics.nullTrailerResponses++;
+      if (collected.trailerMissing) diagnostics.missingTrailerFields++;
+      if (collected.videoCount === 0) diagnostics.emptyVideoResponses++;
       diagnostics.candidateEntries += Object.values(collected.rejections).reduce((sum, count) => sum + count, 0) + candidates.length;
       for (const [reason, count] of Object.entries(collected.rejections)) {
         diagnostics.candidateRejections[reason] += count;
       }
-      if (!candidates.length) { diagnostics.noValidCandidates++; outcome("no_valid_candidates"); return []; }
+      if (!candidates.length) {
+        diagnostics.noValidCandidates++;
+        const hadCandidateObjects = Object.values(collected.rejections).reduce((sum, count) => sum + count, 0) > 0;
+        outcome(hadCandidateObjects ? "no_valid_candidates" : "no_catalog_videos");
+        return [];
+      }
       candidates.sort((a, b) =>
         Number(b.isDefault) - Number(a.isDefault) ||
         Number(b.video.views || 0) - Number(a.video.views || 0)
