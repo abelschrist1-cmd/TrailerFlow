@@ -16,9 +16,7 @@ const payload = {
 test("Tenrai selects verified HD over unknown resolution", async () => {
   const provider = createTenraiProvider({
     fetchImpl: async () => ({ ok: true, json: async () => payload }),
-    inspectYoutube: async id => id === "abcdefghijk"
-      ? { available: true, height: 1080 }
-      : null
+    inspectYoutube: async id => id === "abcdefghijk" ? { available: true, height: 1080 } : null
   });
   const result = await provider.resolve({ malId: "1" });
   assert.equal(result.length, 1);
@@ -27,23 +25,23 @@ test("Tenrai selects verified HD over unknown resolution", async () => {
   assert.deepEqual(provider.getStats(), {
     requests: 1, cacheHits: 0, apiRequests: 1, responses: 1,
     promoEntries: 3, validCandidates: 1, inspectedCandidates: 1,
+    englishCandidates: 0, originalCandidates: 0, unknownLanguageCandidates: 1,
     unavailableRejected: 0, subHdRejected: 0, selected: 1,
     emptyResponses: 0, notFound: 0, upstreamErrors: 0,
-    lastOutcome: "selected_verified_hd"
+    lastOutcome: "selected_unknown_language_verified_hd"
   });
 });
 
-test("Tenrai allows playable candidates with unknown resolution", async () => {
+test("Tenrai allows candidates with unknown resolution and unknown language", async () => {
   const provider = createTenraiProvider({
     fetchImpl: async () => ({ ok: true, json: async () => ({
       data: { promo: [{ trailer: { youtube_id: "abcdefghijk", title: "Trailer" } }] }
-    }) }),
-    inspectYoutube: async () => null
+    }) }), inspectYoutube: async () => null
   });
   const result = await provider.resolve({ malId: "2" });
-  assert.equal(result.length, 1);
   assert.equal(result[0].ytId, "abcdefghijk");
   assert.equal(result[0].qualityVerified, false);
+  assert.equal(result[0].languageTier, "unknown");
 });
 
 test("Tenrai rejects confirmed 480p and unavailable candidates", async () => {
@@ -54,14 +52,53 @@ test("Tenrai rejects confirmed 480p and unavailable candidates", async () => {
         { trailer: { youtube_id: "lmnopqrstuv", title: "Trailer" } }
       ] }
     }) }),
-    inspectYoutube: async id => id === "abcdefghijk"
-      ? { available: true, height: 480 }
-      : { available: false }
+    inspectYoutube: async id => id === "abcdefghijk" ? { available: true, height: 480 } : { available: false }
   });
   assert.deepEqual(await provider.resolve({ malId: "3" }), []);
   assert.equal(provider.getStats().unavailableRejected, 1);
   assert.equal(provider.getStats().subHdRejected, 1);
   assert.equal(provider.getStats().lastOutcome, "all_candidates_rejected");
+});
+
+test("Tenrai prefers English-dub trailers over original-language candidates", async () => {
+  const provider = createTenraiProvider({
+    fetchImpl: async () => ({ ok: true, json: async () => ({ data: { promo: [
+      { title: "Trailer", trailer: { youtube_id: "abcdefghijk", title: "Official Japanese Trailer", views: 900000 } },
+      { title: "English Dub Trailer", trailer: { youtube_id: "lmnopqrstuv", title: "Official English Dub Trailer", views: 1000 } }
+    ] } }) }),
+    inspectYoutube: async () => ({ available: true, height: 1080 })
+  });
+  const result = await provider.resolve({ malId: "5" });
+  assert.equal(result[0].ytId, "lmnopqrstuv");
+  assert.equal(result[0].languageTier, "english");
+  assert.match(result[0].title, /English dub preferred/);
+});
+
+test("Tenrai falls back to original-language trailer when English candidates fail preflight", async () => {
+  const inspected = [];
+  const provider = createTenraiProvider({
+    fetchImpl: async () => ({ ok: true, json: async () => ({ data: { promo: [
+      { title: "English Dub Trailer", trailer: { youtube_id: "abcdefghijk", title: "English Dub Trailer" } },
+      { title: "Trailer", trailer: { youtube_id: "lmnopqrstuv", title: "『公式予告』" } }
+    ] } }) }),
+    inspectYoutube: async id => { inspected.push(id); return id === "abcdefghijk" ? { available: false } : { available: true, height: 1080 }; }
+  });
+  const result = await provider.resolve({ malId: "6" });
+  assert.deepEqual(inspected.sort(), ["abcdefghijk", "lmnopqrstuv"]);
+  assert.equal(result[0].ytId, "lmnopqrstuv");
+  assert.equal(result[0].languageTier, "original");
+  assert.equal(provider.getStats().lastOutcome, "selected_original_language_fallback");
+});
+
+test("Tenrai does not mistake Japanese titles for English audio", async () => {
+  const provider = createTenraiProvider({
+    fetchImpl: async () => ({ ok: true, json: async () => ({ data: { promo: [
+      { title: "Trailer", trailer: { youtube_id: "abcdefghijk", title: "『ゴブリンスレイヤー』本予告" } }
+    ] } }) }), inspectYoutube: async () => null
+  });
+  const result = await provider.resolve({ malId: "39576" });
+  assert.equal(result[0].ytId, "abcdefghijk");
+  assert.equal(result[0].languageTier, "original");
 });
 
 test("Tenrai ignores music videos and malformed YouTube IDs", async () => {

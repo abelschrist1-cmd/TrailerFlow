@@ -37,7 +37,7 @@ function asStream(item, source) {
   };
 }
 
-/** Strict sequential playback chain: IMDb -> TMDB -> Tenrai (confirmed anime only). */
+/** IMDb remains primary; confirmed anime use Tenrai before TMDB fallback. */
 export async function resolveTrailer({
   parsed, type, imdbProvider, tmdbProvider,
   identifierResolver = null, tenraiProvider = null, deadlineMs = 5700, now = Date.now
@@ -69,7 +69,7 @@ export async function resolveTrailer({
     let error = null;
     try {
       parsed = await resolveWithDeadline(
-        { timeoutMs: budget, resolve: (value, options) => identifierResolver.resolve(value, type, options) },
+        { timeoutMs: budget, resolve: value => identifierResolver.resolve(value, type, { signal: value.signal, timeoutMs: value.timeoutMs }) },
         parsed, { defaultTimeoutMs: budget, deadlineMs: budget }
       );
     } catch (caught) { error = caught; console.warn("[ID enrichment] " + safeMessage(caught)); }
@@ -81,13 +81,12 @@ export async function resolveTrailer({
     });
   };
 
-  // Direct non-IMDb requests need enrichment to discover their canonical IMDb ID.
   if (!parsed.imdbId) await enrich();
 
-  // 1. IMDb — primary. Try it immediately for normal AIOMetadata IMDb-ID requests.
+  // IMDb is always the primary source, independent of content type.
   if (parsed.imdbId && imdbProvider) {
-    const pendingEnrichmentReserve = enriched ? 0 : budgets.ids;
-    const budget = allocate(remaining(started, deadlineMs, now), budgets.imdb, pendingEnrichmentReserve + budgets.tmdb + budgets.tenrai);
+    const reserve = (enriched ? 0 : budgets.ids) + budgets.tmdb + budgets.tenrai;
+    const budget = allocate(remaining(started, deadlineMs, now), budgets.imdb, reserve);
     const imdb = await runProvider("IMDb", imdbProvider, "IMDb", { ...parsed, type }, budget);
     if (imdb) {
       const ranked = rankCandidates([{
@@ -99,20 +98,18 @@ export async function resolveTrailer({
     }
   }
 
-  // AIOMetadata sends IMDb IDs only; enrich after the primary attempt so it
-  // cannot consume IMDb's time window.
   if (parsed.imdbId && !enriched) await enrich();
 
-  // 2. TMDB — first fallback for all titles, including anime.
-  const tmdbBudget = allocate(remaining(started, deadlineMs, now), budgets.tmdb, budgets.tenrai);
-  const tmdb = await runProvider("TMDB", tmdbProvider, "TMDB", { ...parsed, type }, tmdbBudget);
-  if (tmdb) return finish("TMDB", Number(tmdb.cacheTtlSeconds) || 1800, [asStream(tmdb, "TMDB")]);
-
-  // 3. Tenrai — only an exact MAL ID positively confirms anime identity.
+  // A MAL ID is an exact crosswalk, not a title guess. Only then route anime
+  // through Tenrai before TMDB; regular content keeps TMDB as first fallback.
   if (parsed.malId && tenraiProvider) {
-    const tenraiBudget = allocate(remaining(started, deadlineMs, now), budgets.tenrai);
-    const tenrai = await runProvider("Tenrai anime", tenraiProvider, "Tenrai", { ...parsed, type }, tenraiBudget);
+    const budget = allocate(remaining(started, deadlineMs, now), budgets.tenrai, budgets.tmdb);
+    const tenrai = await runProvider("Tenrai anime", tenraiProvider, "Tenrai", { ...parsed, type }, budget);
     if (tenrai) return finish("Tenrai", Number(tenrai.cacheTtlSeconds) || 1800, [asStream(tenrai, "Tenrai")]);
   }
+
+  const tmdbBudget = allocate(remaining(started, deadlineMs, now), budgets.tmdb);
+  const tmdb = await runProvider("TMDB", tmdbProvider, "TMDB", { ...parsed, type }, tmdbBudget);
+  if (tmdb) return finish("TMDB", Number(tmdb.cacheTtlSeconds) || 1800, [asStream(tmdb, "TMDB")]);
   return finish(null, 45, []);
 }
