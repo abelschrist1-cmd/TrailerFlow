@@ -33,34 +33,80 @@ export function createTenraiProvider({
 } = {}) {
   const budget = Math.max(250, Math.min(4000, Number(timeoutMs) || 1800));
   const cache = new Map();
+  const stats = {
+    requests: 0, cacheHits: 0, apiRequests: 0, responses: 0,
+    promoEntries: 0, validCandidates: 0, inspectedCandidates: 0,
+    unavailableRejected: 0, subHdRejected: 0, selected: 0,
+    emptyResponses: 0, notFound: 0, upstreamErrors: 0,
+    lastOutcome: "not_requested"
+  };
 
   return {
+    getStats() { return { ...stats }; },
     name: "Tenrai",
     timeoutMs: budget,
     async resolve({ malId, signal, timeoutMs: requestBudgetMs }) {
+      stats.requests++;
       const id = String(malId || "");
-      if (!/^[1-9]\d{0,11}$/.test(id)) return [];
+      if (!/^[1-9]\\d{0,11}$/.test(id)) {
+        stats.lastOutcome = "invalid_mal_id";
+        return [];
+      }
       const cached = cache.get(id);
-      if (cached && cached.expiresAt > now()) return cached.value.map(item => ({ ...item }));
+      if (cached && cached.expiresAt > now()) {
+        stats.cacheHits++;
+        stats.lastOutcome = cached.value.length ? "cache_hit_trailer" : "cache_hit_empty";
+        return cached.value.map(item => ({ ...item }));
+      }
 
       const timeout = AbortSignal.timeout(Math.max(250, Math.min(budget, requestBudgetMs || budget)));
       const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-      const response = await fetchImpl("https://api.tenrai.org/v1/anime/" + encodeURIComponent(id) + "/videos", {
-        headers: { accept: "application/json" },
-        signal: requestSignal
-      });
+      let response;
+      try {
+        stats.apiRequests++;
+        response = await fetchImpl("https://api.tenrai.org/v1/anime/" + encodeURIComponent(id) + "/videos", {
+          headers: { accept: "application/json" },
+          signal: requestSignal
+        });
+      } catch (error) {
+        stats.upstreamErrors++;
+        stats.lastOutcome = "upstream_error";
+        throw error;
+      }
       if (!response.ok) {
-        if (response.status === 404) return [];
+        if (response.status === 404) {
+          stats.notFound++;
+          stats.emptyResponses++;
+          stats.lastOutcome = "anime_not_found";
+          cache.set(id, { value: [], expiresAt: now() + 30 * 60_000 });
+          return [];
+        }
+        stats.upstreamErrors++;
+        stats.lastOutcome = "upstream_http_error";
         const error = new Error("Tenrai responded " + response.status);
         error.status = response.status;
         throw error;
       }
-      const payload = await response.json();
+      let payload;
+      try {
+        payload = await response.json();
+      } catch (error) {
+        stats.upstreamErrors++;
+        stats.lastOutcome = "invalid_json";
+        throw error;
+      }
+      stats.responses++;
+      const promo = Array.isArray(payload?.data?.promo) ? payload.data.promo : [];
+      stats.promoEntries += promo.length;
       const candidates = collectPromoTrailers(payload).slice(0, 12);
+      stats.validCandidates += candidates.length;
       if (!candidates.length) {
+        stats.emptyResponses++;
+        stats.lastOutcome = promo.length ? "no_usable_promo_candidates" : "no_promo_trailers";
         cache.set(id, { value: [], expiresAt: now() + 30 * 60_000 });
         return [];
       }
+      stats.inspectedCandidates += candidates.length;
 
       const inspected = await Promise.all(candidates.map(async video => {
         try {
@@ -72,15 +118,23 @@ export function createTenraiProvider({
       const byId = new Map(inspected);
       const eligible = candidates.filter(video => {
         const result = byId.get(video.youtube_id);
-        if (result?.available === false) return false;
+        if (result?.available === false) {
+          stats.unavailableRejected++;
+          return false;
+        }
         // Reject only confirmed SD / 480p-or-lower. Unknown remains eligible.
-        if (result?.available === true && Number(result.height) > 0 && Number(result.height) <= 480) return false;
+        if (result?.available === true && Number(result.height) > 0 && Number(result.height) <= 480) {
+          stats.subHdRejected++;
+          return false;
+        }
         return true;
       }).sort((a, b) => candidateScore(b, byId.get(b.youtube_id)) -
         candidateScore(a, byId.get(a.youtube_id)));
 
       const selected = eligible[0];
       if (!selected) {
+        stats.emptyResponses++;
+        stats.lastOutcome = "all_candidates_rejected";
         cache.set(id, { value: [], expiresAt: now() + 30 * 60_000 });
         return [];
       }
@@ -98,6 +152,9 @@ export function createTenraiProvider({
         resolutionVerified: height > 0,
         cacheTtlSeconds: 3600
       }];
+      stats.selected++;
+      stats.lastOutcome = height >= 720 ? "selected_verified_hd" :
+        height > 480 ? "selected_observed_resolution" : "selected_unknown_resolution";
       cache.set(id, { value: result, expiresAt: now() + 6 * 60 * 60_000 });
       if (cache.size > 1000) {
         for (const [key, value] of cache) if (value.expiresAt <= now()) cache.delete(key);
