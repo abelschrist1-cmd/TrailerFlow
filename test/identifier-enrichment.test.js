@@ -260,7 +260,7 @@ test("Kitsu TMDB crosswalk prefers the matching media type when both mappings ex
       if (parsed.pathname === "/api/edge/mappings") return { ok: true, json: async () => ({
         data: [{ id: "1", type: "mappings",
           attributes: { externalSite: "themoviedb/tv", externalId: "1399" },
-          relationships: { item: { data: { id: "500", type: "anime" } } }],
+          relationships: { item: { data: { id: "500", type: "anime" } } } }],
         included: [{ id: "500", type: "anime" }]
       }) };
       if (parsed.pathname === "/api/edge/anime/500") return { ok: true, json: async () => ({
