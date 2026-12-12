@@ -349,3 +349,31 @@ test("verified IMDb trailer results are reused across repeated title and episode
   await provider.resolve({ imdbId: "tt1234567" });
   assert.equal(fetchCalls, 2, "expired playback results must be fetched again");
 });
+
+
+test("IMDb keeps a valid playback URL when its resolution metadata is unknown", async () => {
+  const payload = { data: { title: { primaryVideos: { edges: [{ node: {
+    id: "vi123456789",
+    playbackURLs: [{
+      url: "https://imdb-video.media-imdb.com/vi123456789/DEF_AUTO.mp4",
+      videoMimeType: "MP4", videoDefinition: "DEF_AUTO"
+    }]
+  }}] } } } };
+  const provider = createImdbProvider({
+    fetchImpl: async url => {
+      if (String(url).includes("graphql.imdb.com")) return { ok: true, status: 200, json: async () => payload };
+      throw new Error("unexpected IMDb request");
+    }
+  });
+  const result = await provider.resolve({ imdbId: "tt1234567" });
+  assert.equal(result.length, 1);
+  assert.match(result[0].title, /resolution unverified/i);
+  assert.equal(result[0].qualityVerified, false);
+  assert.equal(result[0].resolutionVerified, false);
+  assert.match(result[0].url, /DEF_AUTO\\.mp4$/);
+});
+
+test("IMDb does not accept a known 720p or SD rendition as an unknown fallback", async () => {
+  assert.equal(await selectPlayback({ id: "vi123456789", encodings: [enc("DEF_720p")] }, async () => { throw new Error("no HLS"); }), null);
+  assert.equal(await selectPlayback({ id: "vi123456790", encodings: [enc("DEF_SD")] }, async () => { throw new Error("no HLS"); }), null);
+});
