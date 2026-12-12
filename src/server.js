@@ -231,6 +231,8 @@ export function createTrailerFlowServer({
       }
 
       const publicImages = {
+        "/logos/imdb.png": { file: "imdb.png", contentType: "image/png" },
+        "/logos/tmdb.png": { file: "tmdb.png", contentType: "image/png" },
         "/logos/imdb.svg": { file: "imdb.svg", contentType: "image/svg+xml; charset=utf-8" },
         "/logos/tmdb.svg": { file: "tmdb.svg", contentType: "image/svg+xml; charset=utf-8" }
       };
