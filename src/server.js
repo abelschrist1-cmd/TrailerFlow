@@ -47,7 +47,7 @@ function sendJson(res, data, maxAge = 300, status = 200, cacheControl = null) {
   res.end(JSON.stringify(data));
 }
 
-export function createTrailerFlowServer({
+export function createTrailer+Server({
   appManifest = manifest,
   appConfig = config,
   cacheStore = defaultCache,
@@ -90,7 +90,7 @@ export function createTrailerFlowServer({
           return res.end(html);
         } catch {
           res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
-          return res.end("TrailerFlow Control Center is unavailable.");
+          return res.end("Trailer+ Control Center is unavailable.");
         }
       }
 
@@ -190,8 +190,8 @@ export function createTrailerFlowServer({
 
 const invokedPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : "";
 if (invokedPath === import.meta.url) {
-  const server = createTrailerFlowServer();
+  const server = createTrailer+Server();
   server.listen(config.port, () => {
-    console.log("TrailerFlow listening on http://localhost:" + config.port);
+    console.log("Trailer+ listening on http://localhost:" + config.port);
   });
 }
