@@ -76,7 +76,7 @@ const recentResolutionDiagnostics = [];
 function recordResolutionDiagnostic({ type, source, streams, cached = false }) {
   const stream = Array.isArray(streams) ? streams[0] : null;
   const title = String(stream?.title || "No playable trailer returned").slice(0, 240);
-  const heightMatch = title.match(/(\\d{3,4})p\\s+(verified|observed)/i);
+  const heightMatch = title.match(/(\d{3,4})p\s+(verified|observed)/i);
   const qualityInspection = heightMatch
     ? { status: heightMatch[2].toLowerCase(), height: Number(heightMatch[1]) }
     : /unknown|unverified/i.test(title)
