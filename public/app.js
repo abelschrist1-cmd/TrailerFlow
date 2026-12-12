@@ -21,7 +21,6 @@ async function updateStatus(){
     const detail=[
       "Tenrai "+(providers.tenraiAnimeTrailers?"enabled":"unavailable"),
       "IMDb "+(providers.imdb?"enabled":"unavailable"),
-      "KinoCheck "+(providers.kinoCheck?"enabled":"unavailable"),
       "TMDB "+(providers.tmdb?"configured":"not configured"),
       "YouTube inspection "+(providers.youtubeResolutionInspection?"active":"unavailable"),
       "Last anime outcome: "+String(anime.lastOutcome||"not reported").replaceAll("_"," ")
