@@ -1,4 +1,19 @@
-# Trailer+
+# Trailer+ 2.0.0
+
+**Version 2.0.0 — Anime Identity & Routing Release**
+
+This major release strengthens the exact-ID bridge between AIOMetadata, anime databases, trailer providers and Nuvio. It keeps the existing manifest ID and standard Nuvio stream envelope so existing addon installations can update in place.
+
+### 2.0.0 changes
+
+- IMDb-only AIOMetadata requests now retry anime identity resolution through the exact TMDB TV ID when a direct IMDb-to-Kitsu mapping is absent.
+- Kitsu mapping normalization recognizes TMDB movie and TV mapping namespaces, including `themoviedb/movie` and `themoviedb/tv`.
+- Direct TVDB-to-Kitsu anime mapping is supported for series.
+- AniList IDs and MAL IDs can be crosswalked through AniList’s official GraphQL API.
+- Identifier caches are bounded, expiry-aware and LRU refreshed; negative mapping results use a shorter cache lifetime.
+- Regression benchmarks cover The Apothecary Diaries, Attack on Titan and Bleach, including distinct canonical IMDb IDs and anime database identities.
+- Existing provider order, quality rules, one-stream response shape, and Nuvio/AIOMetadata integration remain compatible.
+
 
 **An ID-aware trailer discovery and playback engine for Nuvio and AIOMetadata.**
 
