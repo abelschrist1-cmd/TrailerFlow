@@ -1,6 +1,6 @@
 {
   "id": "com.trailerflow.nuvio",
-  "version": "5.4.1",
+  "version": "5.4.2",
   "name": "TrailerPlus",
   "description": "TrailerPlus — precision trailer discovery for Nuvio and AIOMetadata, with device-resolved playback and adaptive provider deadlines and exact-ID anime routing: IMDb → Tenrai → TMDB.",
   "types": ["movie", "series"],
