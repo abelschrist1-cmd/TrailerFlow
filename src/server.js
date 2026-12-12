@@ -72,28 +72,6 @@ function ratePolicy(pathname) {
   return null;
 }
 
-const recentResolutionDiagnostics = [];
-function recordResolutionDiagnostic({ type, source, streams, cached = false }) {
-  const stream = Array.isArray(streams) ? streams[0] : null;
-  const title = String(stream?.title || "No playable trailer returned").slice(0, 240);
-  const heightMatch = title.match(/(\d{3,4})p\s+(verified|observed)/i);
-  const qualityInspection = heightMatch
-    ? { status: heightMatch[2].toLowerCase(), height: Number(heightMatch[1]) }
-    : /unknown|unverified/i.test(title)
-      ? { status: "unknown", height: null }
-      : { status: "not_reported", height: null };
-  recentResolutionDiagnostics.unshift({
-    timestamp: new Date().toISOString(),
-    type,
-    provider: source || (stream?.name || "").replace(/^.*?·\\s*/, "") || "none",
-    title,
-    qualityInspection,
-    outcome: stream ? "trailer_selected" : "no_trailer",
-    cached
-  });
-  if (recentResolutionDiagnostics.length > 30) recentResolutionDiagnostics.length = 30;
-}
-
 export function createTrailerFlowServer({
   appManifest = manifest,
   appConfig = config,
@@ -106,6 +84,31 @@ export function createTrailerFlowServer({
   identifierResolver = defaultIdentifierResolver,
   tenraiProvider = defaultTenraiProvider
 } = {}) {
+  // Diagnostics belong to this server instance. Keeping this state inside the
+  // factory prevents test servers (and any future embedded instances) from
+  // leaking provider history into one another.
+  const recentResolutionDiagnostics = [];
+  function recordResolutionDiagnostic({ type, source, streams, cached = false }) {
+    const stream = Array.isArray(streams) ? streams[0] : null;
+    const title = String(stream?.title || "No playable trailer returned").slice(0, 240);
+    const heightMatch = title.match(/(\d{3,4})p\s+(verified|observed)/i);
+    const qualityInspection = heightMatch
+      ? { status: heightMatch[2].toLowerCase(), height: Number(heightMatch[1]) }
+      : /unknown|unverified/i.test(title)
+        ? { status: "unknown", height: null }
+        : { status: "not_reported", height: null };
+    recentResolutionDiagnostics.unshift({
+      timestamp: new Date().toISOString(),
+      type,
+      provider: source || (stream?.name || "").replace(/^.*?·\\s*/, "") || "none",
+      title,
+      qualityInspection,
+      outcome: stream ? "trailer_selected" : "no_trailer",
+      cached
+    });
+    if (recentResolutionDiagnostics.length > 30) recentResolutionDiagnostics.length = 30;
+  }
+
   return createServer(async (req, res) => {
     let allowAddonCors = false;
     try {
