@@ -292,7 +292,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
       return { cachedTitles: resultCache.size, cacheHits };
     },
     async resolve({ imdbId, signal }) {
-      if (!/^tt\\d+$/.test(imdbId)) return [];
+      if (!/^tt\d+$/.test(imdbId)) return [];
       const cached = resultCache.get(imdbId);
       if (cached && cached.expiresAt > now()) {
         resultCache.delete(imdbId);
