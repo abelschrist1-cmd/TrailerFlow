@@ -52,7 +52,7 @@ test("control center ships a restrictive policy and baseline browser security he
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");
     assert.match(response.headers.get("content-security-policy"), /script-src/);
     assert.match(response.headers.get("content-security-policy"), /script-src-attr/);
-    assert.doesNotMatch(response.headers.get("content-security-policy"), /script-src[^;]*unsafe-inline/);
+    assert.doesNotMatch(response.headers.get("content-security-policy"), /unsafe-inline/);
     assert.equal(response.headers.get("x-frame-options"), "DENY");
     assert.equal(response.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
     assert.match(response.headers.get("permissions-policy"), /camera=\(\)/);
@@ -64,12 +64,18 @@ test("control-center JavaScript is same-origin and no longer inline", async () =
     const page = await fetch(base + "/");
     const html = await page.text();
     assert.match(html, /<script src="\/app\.js" defer><\/script>/);
+    assert.match(html, /<link rel="stylesheet" href="\/style\.css">/);
+    assert.doesNotMatch(html, /<style>/);
     assert.doesNotMatch(html, /<script>\s*[^<]/);
     assert.doesNotMatch(html, /brandfetch\.io/);
     const script = await fetch(base + "/app.js");
     assert.equal(script.status, 200);
     assert.match(script.headers.get("content-type"), /javascript/);
     assert.match(await script.text(), /updateStatus/);
+    const stylesheet = await fetch(base + "/style.css");
+    assert.equal(stylesheet.status, 200);
+    assert.match(stylesheet.headers.get("content-type"), /text\/css/);
+    assert.match(await stylesheet.text(), /--bg:/);
   });
 });
 
