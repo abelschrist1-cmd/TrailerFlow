@@ -65,7 +65,7 @@ footer{padding:42px 0 34px}
 }
 
 
-/* Keep the Trailer+ wordmark anchored at the lower left; stack links opposite it. */
+/* Keep the TrailerPlus wordmark anchored at the lower left; stack links opposite it. */
 .foot{flex-direction:row;justify-content:space-between;align-items:flex-end;text-align:left;gap:24px}
 .footer-brand{align-items:flex-start;text-align:left}
 .footer-links{align-items:center;text-align:center;min-width:120px}
