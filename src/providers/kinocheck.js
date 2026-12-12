@@ -211,7 +211,8 @@ export function createKinoCheckProvider({
 
       // If the entity endpoint has no usable videos, retry the same exact ID
       // against KinoCheck's dedicated /trailers catalog endpoint.
-      if (!collected.entries.length) {
+      const primaryRejectedCount = Object.values(collected.rejections).reduce((sum, count) => sum + count, 0);
+      if (!collected.entries.length && primaryRejectedCount === 0) {
         const trailerParams = new URLSearchParams();
         if (requestedImdbId) trailerParams.set("imdb_id", requestedImdbId);
         else if (requestedTmdbId) trailerParams.set("tmdb_id", requestedTmdbId);
