@@ -67,7 +67,7 @@ function clientAddress(req) {
 
 function ratePolicy(pathname) {
   if (pathname === "/manifest.json") return { name: "manifest", capacity: 30, refillPerSecond: 0.5, globalCapacity: 300, globalRefillPerSecond: 10 };
-  if (pathname === "/api/status") return { name: "status", capacity: 20, refillPerSecond: 1 / 3, globalCapacity: 300, globalRefillPerSecond: 10 };
+  if (pathname === "/api/status" || pathname === "/api/diagnostics") return { name: "status", capacity: 20, refillPerSecond: 1 / 3, globalCapacity: 300, globalRefillPerSecond: 10 };
   if (pathname.startsWith("/stream/")) return { name: "stream", capacity: 60, refillPerSecond: 1, globalCapacity: 200, globalRefillPerSecond: 10 };
   return null;
 }
