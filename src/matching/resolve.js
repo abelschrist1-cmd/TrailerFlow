@@ -44,7 +44,7 @@ export async function resolveTrailer({
   // A MAL ID is the positive anime identity signal. Only confirmed anime
   // enters Tenrai; ordinary animated films and series keep the standard route.
   if (parsed.malId && tenraiProvider) {
-    elapsedAnimeBudget: {
+    {
       const elapsed = Math.max(0, now() - startedAt);
       const remaining = Math.max(0, Number(deadlineMs) - elapsed);
       if (remaining > 0) {
