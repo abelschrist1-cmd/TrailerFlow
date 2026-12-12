@@ -4,7 +4,6 @@ import { createTrailerFlowServer } from "../src/server.js";
 import { MemoryCache } from "../src/cache/memory-cache.js";
 import { SingleFlight } from "../src/cache/single-flight.js";
 import { config } from "../src/config.js";
-import { TokenBucketRateLimiter } from "../src/security/rate-limiter.js";
 
 async function withServer(options, run) {
   const server = createTrailerFlowServer({
@@ -51,6 +50,9 @@ test("control center ships a restrictive policy and baseline browser security he
     assert.match(response.headers.get("content-security-policy"), /default-src 'self'/);
     assert.match(response.headers.get("content-security-policy"), /frame-ancestors 'none'/);
     assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.match(response.headers.get("content-security-policy"), /script-src/);
+    assert.match(response.headers.get("content-security-policy"), /script-src-attr/);
+    assert.doesNotMatch(response.headers.get("content-security-policy"), /script-src[^;]*unsafe-inline/);
     assert.equal(response.headers.get("x-frame-options"), "DENY");
     assert.equal(response.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
     assert.match(response.headers.get("permissions-policy"), /camera=\(\)/);
