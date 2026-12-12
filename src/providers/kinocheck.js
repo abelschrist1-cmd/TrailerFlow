@@ -223,17 +223,23 @@ export function createKinoCheckProvider({
         outcome(hadCandidateObjects ? "no_valid_candidates" : "no_catalog_videos");
         return [];
       }
-      candidates.sort((a, b) =>
-        Number(b.isDefault) - Number(a.isDefault) ||
-        Number(b.video.views || 0) - Number(a.video.views || 0)
-      );
-      const inspected = await Promise.all(candidates.slice(0, 6).map(async item => {
+      const preInspectionScore = item => {
+        const title = String(item.video.title || "").toLowerCase();
+        const views = Math.max(0, Number(item.video.views) || 0);
+        return (item.isDefault ? 1000000 : 0) +
+          (/\\bofficial\\b/.test(title) ? 10000 : 0) +
+          (/\\b(?:theatrical|final)\\s+trailer\\b/.test(title) ? 5000 : 0) +
+          Math.min(1000, Math.log10(Math.max(1, views)) * 100);
+      };
+      candidates.sort((a, b) => preInspectionScore(b) - preInspectionScore(a));
+      const inspectionPool = candidates.slice(0, 12);
+      const inspected = await Promise.all(inspectionPool.map(async item => {
         try { return [item.video.youtube_video_id, await inspectYoutube(item.video.youtube_video_id, { signal })]; }
         catch { return [item.video.youtube_video_id, null]; }
       }));
       const byId = new Map(inspected);
       diagnostics.inspectedCandidates += inspected.length;
-      const eligible = candidates.slice(0, 6).filter(item => {
+      const eligible = inspectionPool.filter(item => {
         const result = byId.get(item.video.youtube_video_id);
         if (result?.available === false) { diagnostics.unavailableRejected++; return false; }
         if (result?.available === true && Number(result.height) > 0 && Number(result.height) < 720) { diagnostics.subHdRejected++; return false; }
