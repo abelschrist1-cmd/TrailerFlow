@@ -215,8 +215,8 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     assert.equal(status.resolutionPolicy.maxStreamsPerRequest, 1);
     assert.equal(status.resolutionPolicy.mixesProviders, false);
     assert.equal(typeof status.providerHealth.kinoCheck.cooldownActive, "boolean");
-    assert.equal(status.resolutionPolicy.imdbMinimumVerifiedHeight, 1080);
-    assert.equal(status.resolutionPolicy.tmdbAllowsUnknownResolution, true);
+    assert.equal(status.resolutionPolicy.imdbPreferredVerifiedHeight, 1080);
+    assert.equal(status.resolutionPolicy.imdbAllowsUnknownResolution, true);\n    assert.equal(status.resolutionPolicy.tmdbAllowsUnknownResolution, true);\n    assert.equal(status.resolutionPolicy.resolutionDeadlineMs, 27000);
     assert.equal(status.resolutionPolicy.tmdbRejectsExplicitSdAnd480pOrLower, true);
   });
 });
