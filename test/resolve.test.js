@@ -252,7 +252,7 @@ test("provider timeouts preserve the full fallback chain and reserve later windo
     imdbProvider: { timeoutMs: 6500, resolve: async ({ timeoutMs }) => { calls.push("IMDb"); received.imdb = timeoutMs; return never(); } },
     tmdbProvider: { timeoutMs: 5000, resolve: async ({ timeoutMs }) => { calls.push("TMDB"); received.tmdb = timeoutMs; return never(); } },
     tenraiProvider: { timeoutMs: 4000, resolve: async ({ timeoutMs }) => { calls.push("Tenrai"); received.tenrai = timeoutMs; return never(); } },
-    kinoCheckProvider: { timeoutMs: 6000, resolve: async ({ timeoutMs, imdbId }) => { calls.push(imdbId ? "KinoCheck IMDb" : "KinoCheck TMDB"); received.kino += timeoutMs; return imdbId ? [] : [{ source: "KinoCheck", ytId: "kinotimeout1" }]; } }
+    kinoCheckProvider: { timeoutMs: 6000, resolve: async ({ timeoutMs, imdbId }) => { calls.push(imdbId ? "KinoCheck IMDb" : "KinoCheck TMDB"); received.kino += timeoutMs; return imdbId ? never() : [{ source: "KinoCheck", ytId: "kinotimeout1" }]; } }
   });
   assert.equal(result.source, "KinoCheck");
   assert.deepEqual(calls, ["IMDb", "TMDB", "Tenrai", "KinoCheck IMDb", "KinoCheck TMDB"]);
@@ -260,7 +260,7 @@ test("provider timeouts preserve the full fallback chain and reserve later windo
   assert.ok(received.tmdb >= 4500);
   assert.ok(received.tenrai >= 3500);
   assert.ok(received.kino >= 5000);
-  assert.equal(result.attempts.filter(item => item.outcome === "timeout").length, 4);
+  assert.equal(result.attempts.filter(item => item.outcome === "timeout").length, 5);
   assert.equal(result.attempts[0].provider, "ID enrichment");
   assert.equal(result.attempts[0].outcome, "timeout");
 });
