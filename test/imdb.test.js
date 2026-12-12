@@ -389,7 +389,7 @@ test("IMDb title-page fallback skips a broken first video page and finds the nex
     props: { pageProps: { aboveTheFoldData: { primaryVideos: { edges: [
       { node: { id: "vi123456789", playbackURLs: [] } },
       { node: { id: "vi123456790", playbackURLs: [] } }
-    ] } } }
+    ] } } } }
   }) + '</script>';
   const goodVideoHtml = '<script id="__NEXT_DATA__">' + JSON.stringify({
     props: { pageProps: { videoPlaybackData: { video: {
