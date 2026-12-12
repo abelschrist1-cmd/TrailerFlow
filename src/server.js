@@ -115,6 +115,26 @@ export function createTrailerFlowServer({
         }
       }
 
+      const publicImages = {
+        "/logos/imdb.png": "imdb.png",
+        "/logos/tmdb.png": "tmdb.png",
+        "/logos/kinocheck.png": "kinocheck.png"
+      };
+      if (Object.hasOwn(publicImages, url.pathname)) {
+        try {
+          const image = await readFile(join(here, "../public/logos", publicImages[url.pathname]));
+          res.writeHead(200, {
+            "content-type": "image/png",
+            "cache-control": "public, max-age=86400",
+            "x-content-type-options": "nosniff"
+          });
+          return res.end(image);
+        } catch {
+          res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+          return res.end("Provider logo not found.");
+        }
+      }
+
       if (url.pathname === "/manifest.json") return sendJson(res, appManifest, 0, 200, "no-store");
 
       if (url.pathname === "/api/status") return sendJson(res, {
