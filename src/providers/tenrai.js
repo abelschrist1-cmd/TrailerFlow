@@ -48,7 +48,7 @@ export function createTenraiProvider({
     async resolve({ malId, signal, timeoutMs: requestBudgetMs }) {
       stats.requests++;
       const id = String(malId || "");
-      if (!/^[1-9]\\d{0,11}$/.test(id)) {
+      if (!/^[1-9]\d{0,11}$/.test(id)) {
         stats.lastOutcome = "invalid_mal_id";
         return [];
       }
