@@ -278,8 +278,8 @@ export function createTrailerFlowServer({
         },
         resolutionPolicy: {
           primary: "IMDb",
-          fallback: "KinoCheck → TMDB",
-          providerOrder: ["Tenrai (confirmed anime only)", "IMDb", "KinoCheck", "TMDB"],
+          fallback: "TMDB → Tenrai (anime only) → KinoCheck",
+          providerOrder: ["IMDb", "TMDB", "Tenrai (confirmed anime only)", "KinoCheck"],
           selectionStrategy: "sequential-first-valid-provider",
           maxStreamsPerRequest: 1,
           mixesProviders: false,
@@ -307,7 +307,7 @@ export function createTrailerFlowServer({
           inFlightResolutions: singleFlightStore.size
         },
         integration: "aiometadata-stream-v2",
-        qualityPolicy: "anime-tenrai-reject-confirmed-480p-or-lower-allow-unknown; imdb-verified-1080p-kinoCheck-hd-tmdb-flexible"
+        qualityPolicy: "imdb-verified-1080p; tmdb-flexible; tenrai-confirmed-anime-only; kinocheck-final-fallback"
       }, 0, 200, "no-store");
 
       const parts = url.pathname.split("/");

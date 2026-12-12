@@ -11,9 +11,34 @@ function safeMessage(error) {
   return error instanceof Error ? error.message : String(error || "unknown provider error");
 }
 
+function remainingBudget(startedAt, deadlineMs, now) {
+  return Math.max(0, Number(deadlineMs) - Math.max(0, now() - startedAt));
+}
+
+function stageBudget(remaining, totalDeadline, share, cap) {
+  const planned = Math.min(Number(cap) || Infinity, Math.max(50, Math.floor(Number(totalDeadline) * share)));
+  return Math.max(0, Math.min(remaining, planned));
+}
+
+function firstResult(results, source, accepts = item => Boolean(item?.ytId || item?.url)) {
+  return (Array.isArray(results) ? results : [])
+    .find(item => item && item.source === source && accepts(item)) || null;
+}
+
+function asStream(item, source, fallbackTitle = "trailer") {
+  return {
+    name: item.name || "Trailer+ · " + source,
+    title: sourceTitle(item.title || fallbackTitle, source),
+    ...(item.url ? { url: item.url } : {}),
+    ...(item.ytId ? { ytId: item.ytId } : {})
+  };
+}
+
 /**
- * Providers are queried sequentially. The first provider with one valid candidate wins;
- * results from different providers are never mixed.
+ * Strict sequential fallback:
+ * IMDb → TMDB → Tenrai (positively identified anime only) → KinoCheck.
+ * Each stage receives a bounded slice of the overall deadline so a slow
+ * upstream cannot consume the entire request and starve every later fallback.
  */
 export async function resolveTrailer({
   parsed,
@@ -27,188 +52,158 @@ export async function resolveTrailer({
   now = Date.now
 }) {
   const startedAt = now();
-  const validType = type === "movie" || type === "series";
-  if (!validType || !parsed || typeof parsed !== "object") {
+  if (!["movie", "series"].includes(type) || !parsed || typeof parsed !== "object") {
     return { source: null, cacheTtlSeconds: 300, streams: [] };
   }
 
-  // AIOMetadata sends one canonical stream ID, even when its metadata record
-  // has several provider IDs. Resolve a safe crosswalk before provider selection.
+  // AIOMetadata commonly supplies only IMDb. Enrich exact IDs before routing,
+  // but reserve time for the actual provider chain.
   if (identifierResolver && typeof identifierResolver.resolve === "function") {
-    const budget = Math.max(1, Math.min(1800, Number(deadlineMs) || 4800));
-    try {
-      parsed = await resolveWithDeadline(
-        { timeoutMs: budget, resolve: (value, options) => identifierResolver.resolve(value, type, options) },
-        parsed,
-        { defaultTimeoutMs: budget, deadlineMs: budget }
-      );
-    } catch (error) {
-      console.warn("[ID enrichment] " + safeMessage(error));
-    }
-  }
-
-  // A MAL ID is the positive anime identity signal. Only confirmed anime
-  // enters Tenrai; ordinary animated films and series keep the standard route.
-  if (parsed.malId && tenraiProvider) {
-    {
-      const elapsed = Math.max(0, now() - startedAt);
-      const remaining = Math.max(0, Number(deadlineMs) - elapsed);
-      if (remaining > 0) {
-        try {
-          const animeResults = await resolveWithDeadline(
-            tenraiProvider,
-            { ...parsed, type },
-            { defaultTimeoutMs: remaining, deadlineMs: Math.min(remaining, Number(tenraiProvider.timeoutMs) || remaining) }
-          );
-          const selected = (Array.isArray(animeResults) ? animeResults : [])
-            .find(item => item && item.source === "Tenrai" && item.ytId);
-          if (selected) {
-            return {
-              source: "Tenrai",
-              cacheTtlSeconds: Number(selected.cacheTtlSeconds) || 1800,
-              streams: [{
-                name: selected.name || "Trailer+ · Tenrai",
-                title: sourceTitle(selected.title || "Anime trailer", "Tenrai"),
-                ytId: selected.ytId
-              }]
-            };
-          }
-        } catch (error) {
-          console.warn("[Tenrai anime fallback] " + safeMessage(error));
-        }
+    const remaining = remainingBudget(startedAt, deadlineMs, now);
+    const budget = stageBudget(remaining, deadlineMs, 0.18, 1200);
+    if (budget > 0) {
+      try {
+        parsed = await resolveWithDeadline(
+          { timeoutMs: budget, resolve: (value, options) => identifierResolver.resolve(value, type, options) },
+          parsed,
+          { defaultTimeoutMs: budget, deadlineMs: budget }
+        );
+      } catch (error) {
+        console.warn("[ID enrichment] " + safeMessage(error));
       }
     }
   }
 
-  if (parsed.imdbId) {
-    try {
-      const imdbResults = await resolveWithDeadline(
-        imdbProvider,
-        { ...parsed, type },
-        {
-          defaultTimeoutMs: deadlineMs,
-          deadlineMs: Math.max(1, Math.min(deadlineMs, Number(imdbProvider?.timeoutMs) || deadlineMs))
+  // 1. IMDb — primary source for every supported title.
+  if (parsed.imdbId && imdbProvider) {
+    const remaining = remainingBudget(startedAt, deadlineMs, now);
+    const budget = stageBudget(remaining, deadlineMs, 0.22, Number(imdbProvider.timeoutMs) || 1400);
+    if (budget > 0) {
+      try {
+        const results = await resolveWithDeadline(
+          imdbProvider,
+          { ...parsed, type },
+          { defaultTimeoutMs: budget, deadlineMs: budget }
+        );
+        const ranked = rankCandidates((Array.isArray(results) ? results : []).map(item => ({
+          name: item?.name || "Trailer+ · IMDb",
+          title: sourceTitle(item?.title || "trailer", "IMDb"),
+          height: Number(item?.height) || 0,
+          official: item?.official === true,
+          trailer: true,
+          direct: typeof item?.url === "string",
+          url: item?.url,
+          ytId: item?.ytId,
+          fallback: item?.fallback === true,
+          cacheTtlSeconds: item?.cacheTtlSeconds,
+          qualityVerified: item?.qualityVerified === true
+        })), 4);
+        if (ranked.length) {
+          const selected = ranked[0];
+          return {
+            source: "IMDb",
+            cacheTtlSeconds: Number(selected.cacheTtlSeconds) || 300,
+            streams: [asStream(selected, "IMDb")]
+          };
         }
+      } catch (error) {
+        console.warn("[IMDb fallback] " + safeMessage(error));
+      }
+    }
+  }
+
+  // 2. TMDB — first fallback for every title, including anime.
+  let remaining = remainingBudget(startedAt, deadlineMs, now);
+  const tmdbBudget = stageBudget(remaining, deadlineMs, 0.22, 1500);
+  if (tmdbBudget > 0 && tmdbProvider) {
+    try {
+      const results = await resolveWithDeadline(
+        tmdbProvider,
+        { ...parsed, type },
+        { defaultTimeoutMs: tmdbBudget, deadlineMs: tmdbBudget }
       );
-
-      const imdbPool = rankCandidates((Array.isArray(imdbResults) ? imdbResults : []).map(item => ({
-        name: item?.name || "TrailerFlow · IMDb",
-        title: sourceTitle(item?.title || "trailer", "IMDb"),
-        height: Number(item?.height) || 0,
-        official: item?.official === true,
-        trailer: true,
-        direct: typeof item?.url === "string",
-        url: item?.url,
-        ytId: item?.ytId,
-        fallback: item?.fallback === true,
-        cacheTtlSeconds: item?.cacheTtlSeconds,
-        qualityVerified: item?.qualityVerified === true
-      })), 4);
-
-      if (imdbPool.length) {
+      const selected = firstResult(results, "TMDB");
+      if (selected) {
         return {
-          source: "IMDb",
-          cacheTtlSeconds: Math.min(...imdbPool.map(item => Number(item.cacheTtlSeconds) || 300)),
-          streams: imdbPool.slice(0, 1).map(item => ({
-            name: item.name,
-            title: item.title,
-            ...(item.url ? { url: item.url } : {}),
-            ...(item.ytId ? { ytId: item.ytId } : {})
-          }))
+          source: "TMDB",
+          cacheTtlSeconds: Number(selected.cacheTtlSeconds) || 1800,
+          streams: [asStream(selected, "TMDB", "trailer · resolution unverified")]
         };
       }
     } catch (error) {
-      // A missing, inaccessible, or too-slow IMDb result triggers KinoCheck, then TMDB if needed.
-      console.warn("[IMDb] " + safeMessage(error));
+      console.warn("[TMDB fallback] " + safeMessage(error));
     }
   }
 
-  let elapsed = Math.max(0, now() - startedAt);
-  let remainingMs = Math.max(0, Number(deadlineMs) - elapsed);
-
-  // KinoCheck is the dedicated additional provider between IMDb and TMDB.
-  // It receives the original AIOMetadata IDs and translates TVDB through TMDB
-  // only when needed; no title-only fuzzy search is used.
-  if (remainingMs > 0 && kinoCheckProvider) {
+  // 3. Tenrai — only an exact MAL crosswalk proves anime identity.
+  remaining = remainingBudget(startedAt, deadlineMs, now);
+  const tenraiBudget = stageBudget(remaining, deadlineMs, 0.16, Number(tenraiProvider?.timeoutMs) || 1200);
+  if (tenraiBudget > 0 && parsed.malId && tenraiProvider) {
     try {
-      let kinoResults = await resolveWithDeadline(
-        kinoCheckProvider,
+      const results = await resolveWithDeadline(
+        tenraiProvider,
         { ...parsed, type },
-        { defaultTimeoutMs: remainingMs, deadlineMs: remainingMs }
+        { defaultTimeoutMs: tenraiBudget, deadlineMs: tenraiBudget }
       );
-
-      // KinoCheck requires exactly one ID per request. Try the second exact
-      // external ID when the first lookup has no valid playable candidate.
-      const hasKinoCandidate = value => (Array.isArray(value) ? value : [])
-        .some(item => item && item.source === "KinoCheck" && item.ytId);
-      if (!hasKinoCandidate(kinoResults) && parsed.imdbId && parsed.tmdbId) {
-        elapsed = Math.max(0, now() - startedAt);
-        remainingMs = Math.max(0, Number(deadlineMs) - elapsed);
-        if (remainingMs > 0) {
-          kinoResults = await resolveWithDeadline(
-            kinoCheckProvider,
-            { ...parsed, imdbId: null, type },
-            { defaultTimeoutMs: remainingMs, deadlineMs: remainingMs }
-          );
-        }
-      }
-      const seenKino = new Set();
-      const kinoStreams = (Array.isArray(kinoResults) ? kinoResults : [])
-        .filter(item => item && item.source === "KinoCheck" && item.ytId)
-        .filter(item => {
-          const key = String(item.ytId);
-          if (seenKino.has(key)) return false;
-          seenKino.add(key);
-          return true;
-        })
-        .slice(0, 1)
-        .map(item => ({
-          name: item.name || "TrailerFlow · KinoCheck",
-          title: sourceTitle(item.title || "trailer", "KinoCheck"),
-          ytId: item.ytId,
-
-        }));
-      if (kinoStreams.length) {
-        return { source: "KinoCheck", cacheTtlSeconds: 3600, streams: kinoStreams };
+      const selected = firstResult(results, "Tenrai", item => Boolean(item?.ytId));
+      if (selected) {
+        return {
+          source: "Tenrai",
+          cacheTtlSeconds: Number(selected.cacheTtlSeconds) || 1800,
+          streams: [asStream(selected, "Tenrai", "anime trailer")]
+        };
       }
     } catch (error) {
-      console.warn("[KinoCheck fallback] " + safeMessage(error));
+      console.warn("[Tenrai anime fallback] " + safeMessage(error));
     }
   }
 
-  elapsed = Math.max(0, now() - startedAt);
-  remainingMs = Math.max(0, Number(deadlineMs) - elapsed);
-  if (remainingMs <= 0 || !tmdbProvider) {
-    return { source: null, cacheTtlSeconds: 300, streams: [] };
+  // 4. KinoCheck — final exact-ID fallback for movies and series.
+  remaining = remainingBudget(startedAt, deadlineMs, now);
+  const kinoBudget = Math.min(remaining, 1800);
+  if (kinoBudget > 0 && kinoCheckProvider) {
+    const hasSecondExactId = Boolean(parsed.imdbId && parsed.tmdbId);
+    const firstKinoBudget = hasSecondExactId
+      ? Math.max(50, Math.floor(kinoBudget * 0.55))
+      : kinoBudget;
+    let results = [];
+    try {
+      results = await resolveWithDeadline(
+        kinoCheckProvider,
+        { ...parsed, type },
+        { defaultTimeoutMs: firstKinoBudget, deadlineMs: firstKinoBudget }
+      );
+    } catch (error) {
+      // A failed IMDb-ID lookup must not prevent the independent TMDB-ID retry.
+      console.warn("[KinoCheck IMDb-ID lookup] " + safeMessage(error));
+    }
+
+    // KinoCheck accepts one exact ID per lookup. Retry with the distinct TMDB
+    // ID whenever the IMDb lookup has no valid trailer or errors/times out.
+    if (!firstResult(results, "KinoCheck", item => Boolean(item?.ytId)) && hasSecondExactId) {
+      remaining = remainingBudget(startedAt, deadlineMs, now);
+      if (remaining > 0) {
+        try {
+          results = await resolveWithDeadline(
+            kinoCheckProvider,
+            { ...parsed, imdbId: null, type },
+            { defaultTimeoutMs: remaining, deadlineMs: remaining }
+          );
+        } catch (error) {
+          console.warn("[KinoCheck TMDB-ID lookup] " + safeMessage(error));
+        }
+      }
+    }
+
+    const selected = firstResult(results, "KinoCheck", item => Boolean(item?.ytId));
+    if (selected) {
+      return {
+        source: "KinoCheck",
+        cacheTtlSeconds: Number(selected.cacheTtlSeconds) || 3600,
+        streams: [asStream(selected, "KinoCheck")]
+      };
+    }
   }
 
-  try {
-    const tmdbResults = await resolveWithDeadline(
-      tmdbProvider,
-      { ...parsed, type },
-      { defaultTimeoutMs: remainingMs, deadlineMs: remainingMs }
-    );
-
-    const seen = new Set();
-    const streams = (Array.isArray(tmdbResults) ? tmdbResults : [])
-      .filter(item => item && item.source === "TMDB" && (item.ytId || item.url))
-      .filter(item => {
-        const key = item.ytId ? "yt:" + item.ytId : "url:" + item.url;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      })
-      .slice(0, 1)
-      .map(item => ({
-        name: item.name || "TrailerFlow · TMDB",
-        title: sourceTitle(item.title || "trailer · resolution unverified", "TMDB"),
-        ...(item.url ? { url: item.url } : {}),
-        ...(item.ytId ? { ytId: item.ytId } : {})
-      }));
-
-    return { source: streams.length ? "TMDB" : null, cacheTtlSeconds: 1800, streams };
-  } catch (error) {
-    console.warn("[TMDB fallback] " + safeMessage(error));
-    return { source: null, cacheTtlSeconds: 300, streams: [] };
-  }
+  return { source: null, cacheTtlSeconds: 300, streams: [] };
 }
