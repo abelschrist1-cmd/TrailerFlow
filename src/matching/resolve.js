@@ -16,6 +16,7 @@ export async function resolveTrailer({
   kinoCheckProvider,
   tmdbProvider,
   identifierResolver = null,
+  tenraiProvider = null,
   deadlineMs = 4800,
   now = Date.now
 }) {
@@ -28,7 +29,7 @@ export async function resolveTrailer({
   // AIOMetadata sends one canonical stream ID, even when its metadata record
   // has several provider IDs. Resolve a safe crosswalk before provider selection.
   if (identifierResolver && typeof identifierResolver.resolve === "function") {
-    const budget = Math.max(1, Math.min(1000, Number(deadlineMs) || 4800));
+    const budget = Math.max(1, Math.min(1800, Number(deadlineMs) || 4800));
     try {
       parsed = await resolveWithDeadline(
         { timeoutMs: budget, resolve: (value, options) => identifierResolver.resolve(value, type, options) },
@@ -37,6 +38,39 @@ export async function resolveTrailer({
       );
     } catch (error) {
       console.warn("[ID enrichment] " + safeMessage(error));
+    }
+  }
+
+  // A MAL ID is the positive anime identity signal. Only confirmed anime
+  // enters Tenrai; ordinary animated films and series keep the standard route.
+  if (parsed.malId && tenraiProvider) {
+    elapsedAnimeBudget: {
+      const elapsed = Math.max(0, now() - startedAt);
+      const remaining = Math.max(0, Number(deadlineMs) - elapsed);
+      if (remaining > 0) {
+        try {
+          const animeResults = await resolveWithDeadline(
+            tenraiProvider,
+            { ...parsed, type },
+            { defaultTimeoutMs: remaining, deadlineMs: Math.min(remaining, Number(tenraiProvider.timeoutMs) || remaining) }
+          );
+          const selected = (Array.isArray(animeResults) ? animeResults : [])
+            .find(item => item && item.source === "Tenrai" && item.ytId);
+          if (selected) {
+            return {
+              source: "Tenrai",
+              cacheTtlSeconds: Number(selected.cacheTtlSeconds) || 1800,
+              streams: [{
+                name: selected.name || "Trailer+ · Tenrai",
+                title: selected.title || "Tenrai · Anime trailer",
+                ytId: selected.ytId
+              }]
+            };
+          }
+        } catch (error) {
+          console.warn("[Tenrai anime fallback] " + safeMessage(error));
+        }
+      }
     }
   }
 
