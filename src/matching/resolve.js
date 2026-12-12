@@ -1,7 +1,7 @@
 import { rankCandidates } from "./rank.js";
 import { resolveWithDeadline } from "./provider-deadline.js";
 
-const BUDGET = Object.freeze({ imdb: 1800, ids: 1200, tmdb: 1500, tenrai: 1000 });
+const BUDGET = Object.freeze({ imdb: 1600, ids: 900, tmdb: 2100, tenrai: 1000 });
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 
 function sourceTitle(value, source) {
@@ -40,10 +40,10 @@ function asStream(item, source) {
 /** Strict sequential playback chain: IMDb -> TMDB -> Tenrai (confirmed anime only). */
 export async function resolveTrailer({
   parsed, type, imdbProvider, tmdbProvider,
-  identifierResolver = null, tenraiProvider = null, deadlineMs = 5500, now = Date.now
+  identifierResolver = null, tenraiProvider = null, deadlineMs = 5700, now = Date.now
 }) {
   const started = now(), attempts = [];
-  const scale = Math.min(1, Math.max(0, Number(deadlineMs) || 0) / 5500);
+  const scale = Math.min(1, Math.max(0, Number(deadlineMs) || 0) / 5700);
   const budgets = Object.fromEntries(Object.entries(BUDGET).map(([key, value]) => [key, Math.floor(value * scale)]));
   const finish = (source, cacheTtlSeconds, streams) => ({ source, cacheTtlSeconds, streams, attempts });
   if (!["movie", "series"].includes(type) || !parsed || typeof parsed !== "object") return finish(null, 300, []);
@@ -86,7 +86,7 @@ export async function resolveTrailer({
 
   // 1. IMDb — primary. Try it immediately for normal AIOMetadata IMDb-ID requests.
   if (parsed.imdbId && imdbProvider) {
-    const pendingEnrichmentReserve = parsed.imdbId ? budgets.ids : 0;
+    const pendingEnrichmentReserve = enriched ? 0 : budgets.ids;
     const budget = allocate(remaining(started, deadlineMs, now), budgets.imdb, pendingEnrichmentReserve + budgets.tmdb + budgets.tenrai);
     const imdb = await runProvider("IMDb", imdbProvider, "IMDb", { ...parsed, type }, budget);
     if (imdb) {

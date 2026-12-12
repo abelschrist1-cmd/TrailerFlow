@@ -231,26 +231,24 @@ export function createIdentifierResolver({
       if (!result.anilistId && aniListIds.anilistId) result.anilistId = aniListIds.anilistId;
       if (!result.malId && aniListIds.malId) result.malId = aniListIds.malId;
 
-      let kitsuId = positiveId(result.kitsuId);
-      // First try the exact supplied provider ID. Never title-search or guess.
-      if (!kitsuId && result.imdbId) kitsuId = await findKitsuAnimeId("imdb", result.imdbId, type, signal).catch(() => null);
-      if (!kitsuId && result.tmdbId) kitsuId = await findKitsuAnimeId("tmdb", result.tmdbId, type, signal).catch(() => null);
-      if (!kitsuId && result.tvdbId && type === "series") kitsuId = await findKitsuAnimeId("tvdb", result.tvdbId, type, signal).catch(() => null);
-      if (!kitsuId && result.malId) kitsuId = await findKitsuAnimeId("mal", result.malId, type, signal).catch(() => null);
-      if (!kitsuId && result.anilistId) kitsuId = await findKitsuAnimeId("anilist", result.anilistId, type, signal).catch(() => null);
-      if (!kitsuId && result.anidbId) kitsuId = await findKitsuAnimeId("anidb", result.anidbId, type, signal).catch(() => null);
-
-      // AIOMetadata commonly calls the addon with IMDb alone. Resolve that
-      // IMDb ID to TMDB first, then retry the exact TMDB anime crosswalk.
+      // Resolve the canonical TMDB identity first. This is the first
+      // fallback after IMDb and must not wait behind anime-only crosswalk calls.
       if (!result.tmdbId && result.imdbId) {
         result.tmdbId = await tmdbFind(result.imdbId, "imdb_id", type, signal).catch(() => null);
       }
       if (!result.tmdbId && result.tvdbId && type === "series") {
         result.tmdbId = await tmdbFind(result.tvdbId, "tvdb_id", type, signal).catch(() => null);
       }
-      if (!kitsuId && result.tmdbId) {
-        kitsuId = await findKitsuAnimeId("tmdb", result.tmdbId, type, signal).catch(() => null);
-      }
+
+      let kitsuId = positiveId(result.kitsuId);
+      // Exact provider-ID crosswalks only; never title-search or guess.
+      // Prefer the canonical TMDB mapping, then anime-native identifiers.
+      if (!kitsuId && result.tmdbId) kitsuId = await findKitsuAnimeId("tmdb", result.tmdbId, type, signal).catch(() => null);
+      if (!kitsuId && result.malId) kitsuId = await findKitsuAnimeId("mal", result.malId, type, signal).catch(() => null);
+      if (!kitsuId && result.anilistId) kitsuId = await findKitsuAnimeId("anilist", result.anilistId, type, signal).catch(() => null);
+      if (!kitsuId && result.anidbId) kitsuId = await findKitsuAnimeId("anidb", result.anidbId, type, signal).catch(() => null);
+      if (!kitsuId && result.imdbId) kitsuId = await findKitsuAnimeId("imdb", result.imdbId, type, signal).catch(() => null);
+      if (!kitsuId && result.tvdbId && type === "series") kitsuId = await findKitsuAnimeId("tvdb", result.tvdbId, type, signal).catch(() => null);
 
       if (kitsuId) {
         result.kitsuId = kitsuId;

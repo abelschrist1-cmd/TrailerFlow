@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="72" viewBox="0 0 300 72" role="img" aria-labelledby="title">
+  <title id="title">TMDB</title>
+  <defs><linearGradient id="tmdb-gradient" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#90CEA1"/><stop offset=".52" stop-color="#01B4E4"/><stop offset="1" stop-color="#0D253F"/></linearGradient></defs>
+  <rect x="2" y="2" width="68" height="68" rx="17" fill="url(#tmdb-gradient)"/>
+  <path d="M19 18h36v8H27v9h24v8H27v11h-8z" fill="#fff" opacity=".96"/>
+  <path d="M39 18h16v36H39z" fill="#fff" opacity=".88"/>
+  <text x="86" y="52" fill="#FFFFFF" font-family="Arial, Helvetica, sans-serif" font-size="48" font-weight="800" letter-spacing="1">TMDB</text>
+</svg>

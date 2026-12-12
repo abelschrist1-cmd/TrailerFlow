@@ -42,16 +42,18 @@ If AIOMetadata cannot resolve an IMDb ID for a title, its current trailer bridge
 
 ## Quality and selection
 
+YouTube availability inspection is region-independent: TrailerPlus does not send a region code or perform a regional retry. A geo/account restriction seen by the server is treated as unknown, not as proof that the viewer cannot play the video. Nuvio performs the final YouTube resolution on the playback device.
+
 - Prefer verified 1080p and higher where the provider exposes quality information.
 - Accept verified 720p HD.
 - Reject confirmed SD / 480p-or-lower candidates.
 - Keep genuinely unknown resolution eligible when the playback identifier is valid; label it as unverified rather than inventing a resolution.
-- Reject unavailable YouTube videos and invalid playback identifiers.
+- Reject definitively unavailable YouTube videos and invalid playback identifiers; treat geo- or account-dependent inspection results as inconclusive because the viewer device resolves final playback.
 - Never substitute a trailer from a different provider after a valid higher-priority result has been selected.
 
 ## Time budget
 
-The default resolution deadline is **5.5 seconds**, leaving a small margin under AIOMetadata's documented 6-second trailer-addon request timeout. The resolver prioritizes the IMDb attempt before identity enrichment, then reserves time for TMDB and Tenrai. For direct Nuvio installations with a longer request window, `RESOLUTION_TIMEOUT_MS` can be increased up to 28 seconds.
+The default resolution deadline is **5.7 seconds**, leaving a small margin under AIOMetadata's documented 6-second trailer-addon request timeout. The resolver prioritizes IMDb, translates exact IDs before TMDB fallback, and reserves a larger inspection window for TMDB before Tenrai. For direct Nuvio installations with a longer request window, `RESOLUTION_TIMEOUT_MS` can be increased up to 28 seconds.
 
 The addon keeps empty results for only 45 seconds so transient upstream failures can be retried quickly. AIOMetadata may maintain its own trailer cache; clear its cached result for a title when retesting a newly deployed version.
 
@@ -65,7 +67,7 @@ Optional:
 
 - `PORT` (default `7000`)
 - `REQUEST_TIMEOUT_MS` (default `6500`)
-- `RESOLUTION_TIMEOUT_MS` (default `5500`)
+- `RESOLUTION_TIMEOUT_MS` (default `5700`)
 - `CACHE_TTL_SECONDS` (default `21600`)
 - `CACHE_MAX_ENTRIES` (default `1000`)
 

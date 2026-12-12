@@ -30,7 +30,7 @@ test("manifest advertises Nuvio stream resource and supported ID prefixes", asyn
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     const manifest = await response.json();
-    assert.equal(manifest.version, "5.1.0");
+    assert.equal(manifest.version, "5.2.0");
     assert.equal(manifest.id, "com.trailerflow.nuvio");
     assert.deepEqual(manifest.types, ["movie", "series"]);
     assert.ok(manifest.resources.some(resource =>
@@ -69,6 +69,9 @@ test("control-center JavaScript is same-origin and no longer inline", async () =
     assert.doesNotMatch(html, /<style>/);
     assert.doesNotMatch(html, /<script>\s*[^<]/);
     assert.doesNotMatch(html, /brandfetch\.io/);
+    assert.match(html, /src="\/logos\/imdb\.svg\?v=6"/);
+    assert.match(html, /src="\/logos\/tmdb\.svg\?v=6"/);
+    assert.doesNotMatch(html, /kinocheck|\/logos\/imdb\.png|\/logos\/tmdb\.png/i);
     const script = await fetch(base + "/app.js");
     assert.equal(script.status, 200);
     assert.match(script.headers.get("content-type"), /javascript/);
@@ -135,16 +138,18 @@ test("global request budget is a backstop across changing client addresses", asy
   });
 });
 
-test("provider logos are served as PNG assets with safe content headers", async () => {
+test("provider logos are served as correct SVG assets with safe content headers", async () => {
   await withServer({}, async base => {
     for (const name of ["imdb", "tmdb"]) {
-      const response = await fetch(base + "/logos/" + name + ".png");
+      const response = await fetch(base + "/logos/" + name + ".svg");
       assert.equal(response.status, 200, name + " logo should exist");
-      assert.match(response.headers.get("content-type"), /image\/png/);
+      assert.match(response.headers.get("content-type"), /image\/svg\+xml/);
       assert.equal(response.headers.get("x-content-type-options"), "nosniff");
       const bytes = new Uint8Array(await response.arrayBuffer());
-      assert.deepEqual(Array.from(bytes.slice(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10]);
+      assert.match(new TextDecoder().decode(bytes), /<svg[\s>]/);
     }
+    assert.equal((await fetch(base + "/logos/imdb.png")).status, 404);
+    assert.equal((await fetch(base + "/logos/tmdb.png")).status, 404);
   });
 });
 
@@ -201,7 +206,7 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     const manifestResponse = await fetch(base + "/manifest.json", { cache: "no-store" });
     const manifest = await manifestResponse.json();
     assert.equal(status.version, manifest.version);
-    assert.equal(status.version, "5.1.0");
+    assert.equal(status.version, "5.2.0");
     assert.equal(status.resolutionPolicy.fallback, "TMDB → Tenrai (confirmed anime only)");
     assert.deepEqual(status.resolutionPolicy.providerOrder, ["IMDb", "TMDB", "Tenrai (confirmed anime only)"]);
     assert.equal(status.providers.tenraiAnimeTrailers, true);
@@ -463,4 +468,8 @@ test("AIOMetadata IMDb-only Apothecary Diaries request reaches Tenrai through TM
   assert.equal(tmdbCalls, 1);
   assert.ok(calls.some(url => url.includes("/3/find/tt26743760")));
   assert.ok(calls.some(url => url.includes("filter%5BexternalSite%5D=themoviedb%2Ftv")));
+  const tmdbFindIndex = calls.findIndex(url => url.includes("/3/find/tt26743760"));
+  const animeCrosswalkIndex = calls.findIndex(url => url.includes("filter%5BexternalSite%5D=themoviedb%2Ftv"));
+  assert.ok(tmdbFindIndex >= 0 && animeCrosswalkIndex > tmdbFindIndex,
+    "TMDB ID translation must happen before the anime-only Kitsu crosswalk");
 });

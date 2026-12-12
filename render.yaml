@@ -16,6 +16,6 @@ services:
       - key: REQUEST_TIMEOUT_MS
         value: "6500"
       - key: RESOLUTION_TIMEOUT_MS
-        value: "5500"
+        value: "5700"
       - key: CACHE_TTL_SECONDS
         value: "21600"

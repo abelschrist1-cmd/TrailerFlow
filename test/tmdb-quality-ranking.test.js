@@ -22,3 +22,22 @@ test("TMDB chooses the highest observed eligible rendition, not the first API re
   assert.equal(result[0].height, 1080);
   assert.equal(result[1].height, 720);
 });
+
+
+test("TMDB widens trailer languages and keeps geo-dependent candidates eligible", async () => {
+  let requested;
+  const provider = createTmdbProvider({
+    apiKey: "test-key",
+    fetchImpl: async url => {
+      requested = new URL(url);
+      return { ok: true, json: async () => ({ results: [
+        { site: "YouTube", key: "abcdefghijk", type: "Trailer", name: "Official Japanese Trailer", official: true }
+      ] }) };
+    },
+    inspectYoutube: async () => ({ available: null, height: 0, reason: "GEO_RESTRICTED" })
+  });
+  const result = await provider.resolve({ tmdbId: "603", type: "movie", season: null });
+  assert.equal(requested.searchParams.get("include_video_language"), "en-US,null,ja-JP");
+  assert.deepEqual(result.map(item => item.ytId), ["abcdefghijk"]);
+  assert.equal(result[0].resolutionVerified, false);
+});

@@ -154,3 +154,23 @@ test("non-anime titles never call Tenrai", async () => {
   });
   assert.deepEqual(calls, ["IMDb", "TMDB"]);
 });
+
+
+test("direct external IDs are enriched once and retain the full IMDb fallback budget", async () => {
+  let imdbBudget = 0;
+  let tmdbBudget = 0;
+  const result = await resolveTrailer({
+    parsed: {
+      imdbId: null, tmdbId: "603", tvdbId: null, kitsuId: null,
+      malId: null, anilistId: null, anidbId: null, season: null, episode: null
+    },
+    type: "movie",
+    identifierResolver: { resolve: async value => ({ ...value, imdbId: "tt1234567" }) },
+    imdbProvider: { resolve: async ({ timeoutMs }) => { imdbBudget = timeoutMs; return []; } },
+    tmdbProvider: { resolve: async ({ timeoutMs }) => { tmdbBudget = timeoutMs; return []; } },
+    deadlineMs: 5700
+  });
+  assert.equal(result.source, null);
+  assert.ok(imdbBudget >= 1500, "IMDb should receive its full primary window after enrichment");
+  assert.ok(tmdbBudget >= 2000, "TMDB should retain its expanded fallback window");
+});
