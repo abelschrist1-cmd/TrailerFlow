@@ -22,23 +22,23 @@ const defaultCache = new MemoryCache(config.cacheTtlSeconds, config.cacheMaxEntr
 const defaultSingleFlight = new SingleFlight();
 const defaultIdentifierResolver = createIdentifierResolver({
   tmdbApiKey: config.tmdbApiKey,
-  timeoutMs: Math.min(config.requestTimeoutMs, 1800)
+  timeoutMs: Math.min(config.requestTimeoutMs, 4500)
 });
-const defaultImdbProvider = createImdbProvider({ timeoutMs: Math.min(config.requestTimeoutMs, 2800) });
-const defaultYoutubeInspector = createYoutubeVerifier({ timeoutMs: 900 });
+const defaultImdbProvider = createImdbProvider({ timeoutMs: Math.min(config.requestTimeoutMs, 6000) });
+const defaultYoutubeInspector = createYoutubeVerifier({ timeoutMs: 2500 });
 const defaultKinoCheckProvider = createKinoCheckProvider({
   apiKey: config.kinoCheckApiKey,
   tmdbApiKey: config.tmdbApiKey,
-  timeoutMs: Math.min(config.requestTimeoutMs, 1800),
+  timeoutMs: Math.min(config.requestTimeoutMs, 6000),
   inspectYoutube: defaultYoutubeInspector
 });
 const defaultTenraiProvider = createTenraiProvider({
-  timeoutMs: Math.min(config.requestTimeoutMs, 1800),
+  timeoutMs: Math.min(config.requestTimeoutMs, 4000),
   inspectYoutube: defaultYoutubeInspector
 });
 const defaultTmdbProvider = createTmdbProvider({
   apiKey: config.tmdbApiKey,
-  timeoutMs: config.requestTimeoutMs,
+  timeoutMs: Math.max(config.requestTimeoutMs, 5000),
   inspectYoutube: defaultYoutubeInspector
 });
 
@@ -87,7 +87,7 @@ export function createTrailerFlowServer({
   // factory prevents test servers (and any future embedded instances) from
   // leaking provider history into one another.
   const recentResolutionDiagnostics = [];
-  function recordResolutionDiagnostic({ type, source, streams, cached = false }) {
+  function recordResolutionDiagnostic({ type, source, streams, cached = false, attempts = [] }) {
     const stream = Array.isArray(streams) ? streams[0] : null;
     const title = String(stream?.title || "No playable trailer returned").slice(0, 240);
     const heightMatch = title.match(/(\d{3,4})p\s+(verified|observed)/i);
@@ -103,7 +103,8 @@ export function createTrailerFlowServer({
       title,
       qualityInspection,
       outcome: stream ? "trailer_selected" : "no_trailer",
-      cached
+      cached,
+      attempts: Array.isArray(attempts) ? attempts.slice(0, 8) : []
     });
     if (recentResolutionDiagnostics.length > 30) recentResolutionDiagnostics.length = 30;
   }
@@ -283,8 +284,11 @@ export function createTrailerFlowServer({
           selectionStrategy: "sequential-first-valid-provider",
           maxStreamsPerRequest: 1,
           mixesProviders: false,
-          imdbMinimumVerifiedHeight: 1080,
-          imdbRejectsUnknownAndSd: true,
+          imdbPreferredVerifiedHeight: 1080,
+          imdbAllowsUnknownResolution: true,
+          imdbRejectsConfirmedBelowHd: true,
+          resolutionDeadlineMs: appConfig.resolutionTimeoutMs,
+          providerBudgetsMs: { idEnrichment: 4500, imdb: 6500, tmdb: 5000, tenrai: 4000, kinoCheck: 6000 },
           tmdbRequiresVerifiedResolution: false,
           tmdbAllowsUnknownResolution: true,
           tmdbRejectsExplicitSdAnd480pOrLower: true,
@@ -307,7 +311,7 @@ export function createTrailerFlowServer({
           inFlightResolutions: singleFlightStore.size
         },
         integration: "aiometadata-stream-v2",
-        qualityPolicy: "imdb-verified-1080p; tmdb-flexible; tenrai-confirmed-anime-only; kinocheck-final-fallback"
+        qualityPolicy: "prefer-verified-hd; allow-unknown-resolution; reject-confirmed-sd; tenrai-confirmed-anime-only"
       }, 0, 200, "no-store");
 
       const parts = url.pathname.split("/");
@@ -360,7 +364,7 @@ export function createTrailerFlowServer({
           deadlineMs: appConfig.resolutionTimeoutMs
         });
         const streams = Array.isArray(result?.streams) ? result.streams : [];
-        recordResolutionDiagnostic({ type, source: result?.source || null, streams });
+        recordResolutionDiagnostic({ type, source: result?.source || null, streams, attempts: result?.attempts || [] });
         const requestedTtl = Number(result?.cacheTtlSeconds) || 300;
         const cacheTtl = streams.length
           ? Math.max(60, Math.min(appConfig.cacheTtlSeconds, requestedTtl))
@@ -384,8 +388,8 @@ const invokedPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).hr
 if (invokedPath === import.meta.url) {
   const server = createTrailerFlowServer();
   server.headersTimeout = 10_000;
-  server.requestTimeout = 15_000;
-  server.keepAliveTimeout = 5_000;
+  server.requestTimeout = 30_000;
+  server.keepAliveTimeout = 30_000;
   server.maxHeadersCount = 50;
   server.maxRequestsPerSocket = 1000;
   server.listen(config.port, () => {
