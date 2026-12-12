@@ -311,7 +311,8 @@ export function createTrailerFlowServer({
           cache: cacheStore.getStats(),
           inFlightResolutions: singleFlightStore.size
         },
-        integration: "aiometadata-trailer-projection-v1",\n        clientCompatibility: { stremioProtocol: true, nuvio: true, aiometadata: true, aiometadataDefaultTimeoutMs: 6000, responseShape: "{ streams: [] }", singleTrailer: true },
+        integration: "aiometadata-trailer-projection-v1",
+        clientCompatibility: { stremioProtocol: true, nuvio: true, aiometadata: true, aiometadataDefaultTimeoutMs: 6000, responseShape: "{ streams: [] }", singleTrailer: true },
         qualityPolicy: "prefer-verified-hd; allow-unknown-resolution; reject-confirmed-sd; tenrai-confirmed-anime-only"
       }, 0, 200, "no-store");
 
