@@ -298,6 +298,7 @@ export function createTrailerFlowServer({
           youtubeSmartSearch: false
         },
         providerHealth: {
+          imdb: typeof imdbProvider?.getStats === "function" ? imdbProvider.getStats() : null,
           identifierEnrichment: typeof identifierResolver?.getStats === "function" ? identifierResolver.getStats() : null,
           tenrai: typeof tenraiProvider?.getStats === "function" ? tenraiProvider.getStats() : null,
           kinoCheck: typeof kinoCheckProvider?.getStats === "function" ? kinoCheckProvider.getStats() : null
