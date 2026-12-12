@@ -95,7 +95,7 @@ test("real IMDb adapter is wired as the primary source and returns verified HD",
   });
   assert.equal(result.source, "IMDb");
   assert.equal(result.streams.length, 1);
-  assert.match(result.streams[0].url, /imdb-video\\.media-imdb\\.com/);
+  assert.match(result.streams[0].url, /imdb-video\.media-imdb\.com/);
   assert.equal(tmdbCalled, false);
   assert.ok(calls.some(url => url.includes("graphql.imdb.com")));
 });
