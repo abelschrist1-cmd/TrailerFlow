@@ -96,3 +96,32 @@ test("exact TMDB ID maps through Kitsu to MAL and AniList anime IDs", async () =
   assert.equal(result.anilistId, "20954");
   assert.ok(calls.some(url => url.pathname === "/api/edge/mappings"));
 });
+
+
+test("identifier diagnostics count exact mapping lookups and MAL recovery", async () => {
+  const resolver = createIdentifierResolver({
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      if (parsed.pathname === "/api/edge/mappings") return { ok: true, json: async () => ({
+        data: [{ id: "1", type: "mappings",
+          attributes: { externalSite: "themoviedb/movie", externalId: "167004" },
+          relationships: { item: { data: { id: "500", type: "anime" } } } }],
+        included: [{ id: "500", type: "anime" }]
+      }) };
+      if (parsed.pathname === "/api/edge/anime/500") return { ok: true, json: async () => ({
+        data: { id: "500", type: "anime" },
+        included: [{ id: "2", type: "mappings",
+          attributes: { externalSite: "myanimelist/anime", externalId: "28851" } }]
+      }) };
+      throw new Error("Unexpected request " + parsed.pathname);
+    }
+  });
+  const result = await resolver.resolve({
+    imdbId: null, tmdbId: "167004", tvdbId: null, kitsuId: null,
+    malId: null, anilistId: null, anidbId: null
+  }, "movie");
+  assert.equal(result.malId, "28851");
+  assert.equal(resolver.getStats().malIdsFound, 1);
+  assert.equal(resolver.getStats().kitsuMappingMatches, 1);
+  assert.equal(resolver.getStats().lastOutcome, "mal_id_resolved");
+});
