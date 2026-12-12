@@ -248,7 +248,7 @@ test("provider timeouts preserve the full fallback chain and reserve later windo
   const never = () => new Promise(() => {});
   const result = await resolveTrailer({
     parsed: parsed({ malId: "54492" }), type: "series", deadlineMs: 27000,
-    identifierResolver: { resolve: async value => value },
+    identifierResolver: { timeoutMs: 4500, resolve: async () => never() },
     imdbProvider: { timeoutMs: 6500, resolve: async ({ timeoutMs }) => { calls.push("IMDb"); received.imdb = timeoutMs; return never(); } },
     tmdbProvider: { timeoutMs: 5000, resolve: async ({ timeoutMs }) => { calls.push("TMDB"); received.tmdb = timeoutMs; return never(); } },
     tenraiProvider: { timeoutMs: 4000, resolve: async ({ timeoutMs }) => { calls.push("Tenrai"); received.tenrai = timeoutMs; return never(); } },
@@ -260,7 +260,7 @@ test("provider timeouts preserve the full fallback chain and reserve later windo
   assert.ok(received.tmdb >= 4500);
   assert.ok(received.tenrai >= 3500);
   assert.ok(received.kino >= 5000);
-  assert.equal(result.attempts.filter(item => item.outcome === "timeout").length, 3);
+  assert.equal(result.attempts.filter(item => item.outcome === "timeout").length, 4);\n  assert.equal(result.attempts[0].provider, "ID enrichment");\n  assert.equal(result.attempts[0].outcome, "timeout");
 });
 
 test("non-anime requests skip Tenrai and preserve its time for KinoCheck", async () => {
