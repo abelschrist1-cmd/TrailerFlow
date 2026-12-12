@@ -88,7 +88,7 @@ async function toStreams(videos, inspectYoutube, signal) {
   }).map(video => {
     const hint = resolutionHint(video);
     return {
-      name: "TrailerFlow · TMDB",
+      name: "Trailer+ · TMDB",
       title: video.type + " · " +
         (hint >= 1080 ? hint + "p hint · resolution unverified · " :
           hint === 720 ? "HD hint · resolution unverified · " :
