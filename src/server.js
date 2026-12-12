@@ -76,6 +76,7 @@ export function createTrailerFlowServer({
   appManifest = manifest,
   appConfig = config,
   cacheStore = defaultCache,
+  rateLimiter = defaultRateLimiter,
   singleFlightStore = defaultSingleFlight,
   imdbProvider = defaultImdbProvider,
   kinoCheckProvider = defaultKinoCheckProvider,
@@ -124,12 +125,19 @@ export function createTrailerFlowServer({
         res.writeHead(405, {
           "allow": "GET, OPTIONS",
           "content-type": "application/json; charset=utf-8",
-          "access-control-allow-origin": "*"
         });
         return res.end(JSON.stringify({ streams: [] }));
       }
 
-      const url = new URL(req.url || "/", "http://localhost");
+      const policy = ratePolicy(url.pathname);
+      if (policy) {
+        const limit = rateLimiter.consume(policy.name + ":" + clientAddress(req), policy);
+        if (!limit.allowed) {
+          res.setHeader("retry-after", String(limit.retryAfterSeconds));
+          return sendJson(res, policy.name === "status" ? { error: "rate_limited" } : { streams: [] }, 0, 429, "no-store", allowAddonCors);
+        }
+      }
+
       if (url.pathname === "/") {
         try {
           const html = await readFile(join(here, "../public/index.html"), "utf8");
@@ -248,7 +256,7 @@ export function createTrailerFlowServer({
       const parts = url.pathname.split("/");
       if (parts.length !== 4 || parts[1] !== "stream" ||
           !["movie", "series"].includes(parts[2]) || !parts[3].endsWith(".json")) {
-        res.writeHead(404, { "access-control-allow-origin": "*" });
+        res.writeHead(404, allowAddonCors ? { "access-control-allow-origin": "*", "vary": "Origin" } : {});
         return res.end("Not found");
       }
 
