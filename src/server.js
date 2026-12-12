@@ -24,7 +24,7 @@ const defaultIdentifierResolver = createIdentifierResolver({
   timeoutMs: Math.min(config.requestTimeoutMs, 4500)
 });
 const defaultImdbProvider = createImdbProvider({ timeoutMs: Math.min(config.requestTimeoutMs, 6000) });
-const defaultYoutubeInspector = createYoutubeVerifier({ timeoutMs: 2500 });
+const defaultYoutubeInspector = createYoutubeVerifier({ timeoutMs: 1800 });
 const defaultTenraiProvider = createTenraiProvider({
   timeoutMs: Math.min(config.requestTimeoutMs, 4000),
   inspectYoutube: defaultYoutubeInspector
@@ -231,14 +231,15 @@ export function createTrailerFlowServer({
       }
 
       const publicImages = {
-        "/logos/imdb.png": "imdb.png",
-        "/logos/tmdb.png": "tmdb.png",
+        "/logos/imdb.svg": { file: "imdb.svg", contentType: "image/svg+xml; charset=utf-8" },
+        "/logos/tmdb.svg": { file: "tmdb.svg", contentType: "image/svg+xml; charset=utf-8" }
       };
       if (Object.hasOwn(publicImages, url.pathname)) {
         try {
-          const image = await readFile(join(here, "../public/logos", publicImages[url.pathname]));
+          const asset = publicImages[url.pathname];
+          const image = await readFile(join(here, "../public/logos", asset.file));
           res.writeHead(200, {
-            "content-type": "image/png",
+            "content-type": asset.contentType,
             "cache-control": "public, max-age=86400",
             "x-content-type-options": "nosniff"
           });
@@ -277,7 +278,7 @@ export function createTrailerFlowServer({
           imdbAllowsUnknownResolution: true,
           imdbRejectsConfirmedBelowHd: true,
           resolutionDeadlineMs: appConfig.resolutionTimeoutMs,
-          providerBudgetsMs: { imdb: Math.floor(appConfig.resolutionTimeoutMs * 1800 / 5500), idEnrichment: Math.floor(appConfig.resolutionTimeoutMs * 1200 / 5500), tmdb: Math.floor(appConfig.resolutionTimeoutMs * 1500 / 5500), tenrai: Math.floor(appConfig.resolutionTimeoutMs * 1000 / 5500) },
+          providerBudgetsMs: { imdb: Math.floor(appConfig.resolutionTimeoutMs * 1600 / 5700), idEnrichment: Math.floor(appConfig.resolutionTimeoutMs * 900 / 5700), tmdb: Math.floor(appConfig.resolutionTimeoutMs * 2100 / 5700), tenrai: Math.floor(appConfig.resolutionTimeoutMs * 1000 / 5700) },
           emptyResultCacheTtlSeconds: 45,
           tmdbRequiresVerifiedResolution: false,
           tmdbAllowsUnknownResolution: true,
@@ -288,7 +289,7 @@ export function createTrailerFlowServer({
           tenraiAnimeRejectsConfirmedHeightAtOrBelow: 480,
           tenraiAnimeAllowsUnknownResolution: true,
           tenraiAnimePrefersVerifiedHd: true,
-          youtubeSmartSearch: false
+          youtubeAvailabilityInspection: "region-independent-best-effort; device resolves final playback"
         },
         providerHealth: {
           imdb: typeof imdbProvider?.getStats === "function" ? imdbProvider.getStats() : null,
