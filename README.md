@@ -32,12 +32,13 @@ No title-only search is used. Mapping results must be exact; absent or contradic
 KinoCheck requires exactly one identifier per /movies or /shows request. Trailer+ therefore tries the strongest available exact ID, then retries with a second distinct exact ID if the first lookup has no valid candidate.
 
 - Reads the dedicated trailer resource and the videos array. KinoCheck documents that trailer may be null when no default trailer exists.
+- If the entity lookup has no usable candidate, retries the ID-filtered /trailers catalog endpoint before falling back to TMDB.
 - Requests the Trailer category for the video list. The category filter applies to videos, not the separate trailer property.
 - Requires a valid 11-character YouTube ID and Trailer category.
 - Rejects clips, featurettes, obvious fan edits, recaps, reviews, promo spots and unrelated content.
 - Checks resource type and embedded IMDb/TMDB IDs against the requested title.
 - Inspects candidate availability and observed resolution. Confirmed unavailable and sub-HD candidates are rejected; unknown inspection remains eligible but is labelled unverified.
-- Ranks eligible candidates using provider default selection, official wording, observed quality and popularity.
+- Pre-ranks candidates and inspects a wider pool of up to 12 videos, then ranks eligible candidates using observed quality, provider default selection, official wording and popularity.
 
 KinoCheck's published catalog guarantee is a minimum of 1080p, but Trailer+ does not mislabel an uninspected YouTube playback rendition as verified.
 
