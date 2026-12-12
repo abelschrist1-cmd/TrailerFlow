@@ -2,7 +2,7 @@
 
 **An ID-aware trailer discovery and playback addon for Nuvio and AIOMetadata.**
 
-TrailerPlus 5.4.0 returns one playable trailer using an identity-aware provider chain:
+TrailerPlus 5.4.1 returns one playable trailer using an identity-aware provider chain:
 
 1. **IMDb — primary for all content.** Uses the incoming IMDb title ID and returns a direct IMDb MP4/HLS playback URL when available.
 2. **Tenrai — first fallback for confirmed anime.** TrailerPlus translates exact provider-ID crosswalks to a MyAnimeList ID, then searches Tenrai before TMDB.
@@ -37,7 +37,7 @@ For series requests with both season and episode numbers, TMDB is queried in rel
 
 ## Time budget
 
-The default resolution deadline is **5.7 seconds**, leaving a margin under AIOMetadata's documented 6-second trailer-addon timeout. IMDb remains primary. The resolver then enriches exact IDs; confirmed anime reserves time for Tenrai before TMDB, while regular titles go directly to TMDB. For direct Nuvio installations with a longer request window, `RESOLUTION_TIMEOUT_MS` can be increased up to 28 seconds.
+The default resolution deadline is **5.7 seconds**, leaving a margin under AIOMetadata's documented 6-second trailer-addon timeout. IMDb now receives up to 2.5 seconds, identity enrichment up to 0.8 seconds, and TMDB up to 2.3 seconds. Confirmed anime reserve up to 0.9 seconds for Tenrai while preserving at least 1.5 seconds for the TMDB fallback. Regular titles no longer reserve unused Tenrai time, so that time stays available to IMDb/TMDB. For direct Nuvio installations with a longer request window, `RESOLUTION_TIMEOUT_MS` can be increased up to 28 seconds.
 
 The addon keeps empty results for only 45 seconds. AIOMetadata may maintain its own trailer cache; clear its cached result for a title when retesting a newly deployed version.
 
