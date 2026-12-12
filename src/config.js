@@ -15,7 +15,7 @@ export const config = Object.freeze({
   tmdbApiKey: String(process.env.TMDB_API_KEY || "").trim(),
   kinoCheckApiKey: String(process.env.KINOCHECK_API_KEY || "").trim(),
   requestTimeoutMs: integerEnv("REQUEST_TIMEOUT_MS", 6500, 500, 15000),
-  resolutionTimeoutMs: integerEnv("RESOLUTION_TIMEOUT_MS", 27000, 500, 28000),
+  resolutionTimeoutMs: integerEnv("RESOLUTION_TIMEOUT_MS", 5500, 500, 28000),
   cacheTtlSeconds: integerEnv("CACHE_TTL_SECONDS", 21600, 60, 86400),
   cacheMaxEntries: integerEnv("CACHE_MAX_ENTRIES", 1000, 50, 10000)
 });
