@@ -268,6 +268,36 @@ test("KinoCheck exposes safe outcome diagnostics for an exact-ID lookup with no 
   const stats = provider.getStats();
   assert.equal(stats.diagnostics.requests, 1);
   assert.equal(stats.diagnostics.noValidCandidates, 1);
+  assert.equal(stats.diagnostics.candidateEntries, 1);
+  assert.equal(stats.diagnostics.candidateRejections.unrelated_title, 1);
   assert.equal(stats.diagnostics.lastOutcome, "no_valid_candidates");
   assert.equal(stats.diagnostics.selected, 0);
+});
+
+
+test("KinoCheck reports candidate rejection reasons without weakening validation", async () => {
+  const provider = createKinoCheckProvider({
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({
+        tmdb_id: 603,
+        trailer: video("bad-id", "Official Trailer"),
+        videos: [
+          { ...video("lmnopqrstuv", "Official Trailer"), categories: ["Teaser"] },
+          { ...video("mnopqrstuvw", "Official Clip"), categories: ["Trailer", "Clip"] },
+          { ...video("opqrstuvwxy", "Official Trailer 480p") },
+          { ...video("pqrstuvwxyz", "Official Trailer"), resource: { type: "show", tmdb_id: 603 } },
+          { ...video("qrstuvwxyzA", "Official Trailer"), resource: { type: "movie", tmdb_id: 999 } }
+        ]
+      })
+    })
+  });
+  assert.deepEqual(await provider.resolve({ tmdbId: "603", type: "movie" }), []);
+  const rejection = provider.getStats().diagnostics.candidateRejections;
+  assert.equal(rejection.invalid_youtube_id, 1);
+  assert.equal(rejection.missing_trailer_category, 1);
+  assert.equal(rejection.clip_or_featurette, 1);
+  assert.equal(rejection.low_quality_title, 1);
+  assert.equal(rejection.resource_type_mismatch, 1);
+  assert.equal(rejection.resource_id_mismatch, 1);
 });
