@@ -203,8 +203,8 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     assert.equal(status.version, manifest.version);
     assert.equal(status.version, "2.0.0");
     assert.equal(status.providers.kinoCheck, true);
-    assert.equal(status.resolutionPolicy.fallback, "KinoCheck → TMDB");
-    assert.deepEqual(status.resolutionPolicy.providerOrder, ["Tenrai (confirmed anime only)", "IMDb", "KinoCheck", "TMDB"]);
+    assert.equal(status.resolutionPolicy.fallback, "TMDB → Tenrai (anime only) → KinoCheck");
+    assert.deepEqual(status.resolutionPolicy.providerOrder, ["IMDb", "TMDB", "Tenrai (confirmed anime only)", "KinoCheck"]);
     assert.equal(status.providers.tenraiAnimeTrailers, true);
     assert.ok(status.providerHealth.imdb);
     assert.ok(status.providerHealth.identifierEnrichment);
@@ -244,7 +244,13 @@ test("AIOMetadata trailer bridge IMDb request returns its expected YouTube trail
       }];
     }
   };
-  await withServer({ identifierResolver, tenraiProvider }, async base => {
+  const providerCalls = [];
+  await withServer({
+    identifierResolver,
+    tenraiProvider,
+    imdbProvider: { timeoutMs: 100, resolve: async () => { providerCalls.push("IMDb"); return []; } },
+    tmdbProvider: { resolve: async () => { providerCalls.push("TMDB"); return []; } }
+  }, async base => {
     // AIOMetadata's trailer projection requests /stream/{type}/{IMDb ID}.json.
     const response = await fetch(base + "/stream/movie/tt1234567.json");
     assert.equal(response.status, 200);
@@ -258,6 +264,7 @@ test("AIOMetadata trailer bridge IMDb request returns its expected YouTube trail
     assert.equal(calls.length, 1);
     assert.equal(calls[0].imdbId, "tt1234567");
   });
+  assert.deepEqual(providerCalls, ["IMDb", "TMDB"]);
 });
 
 test("AIOMetadata series trailer requests preserve the series resource type", async () => {
