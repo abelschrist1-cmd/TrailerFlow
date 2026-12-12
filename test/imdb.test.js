@@ -319,3 +319,33 @@ test("IMDb HLS inspection refuses redirects outside its trusted CDN", async () =
   assert.equal(requestOptions.redirect, "error");
   assert.equal(selected.height, 1080);
 });
+
+
+test("verified IMDb trailer results are reused across repeated title and episode requests", async () => {
+  let fetchCalls = 0;
+  let now = 1_800_000_000_000;
+  const payload = {
+    data: { title: { primaryVideos: { edges: [{ node: {
+      id: "vi123456789",
+      playbackURLs: [enc("DEF_2160p")]
+    }}] } } }
+  };
+  const provider = createImdbProvider({
+    now: () => now,
+    fetchImpl: async () => {
+      fetchCalls++;
+      return { ok: true, status: 200, json: async () => payload };
+    }
+  });
+
+  const first = await provider.resolve({ imdbId: "tt1234567" });
+  const second = await provider.resolve({ imdbId: "tt1234567" });
+  assert.equal(first[0].height, 2160);
+  assert.deepEqual(second, first);
+  assert.equal(fetchCalls, 1);
+  assert.deepEqual(provider.getStats(), { cachedTitles: 1, cacheHits: 1 });
+
+  now += 30 * 60_000;
+  await provider.resolve({ imdbId: "tt1234567" });
+  assert.equal(fetchCalls, 2, "expired playback results must be fetched again");
+});
