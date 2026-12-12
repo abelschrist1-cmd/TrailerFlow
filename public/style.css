@@ -97,3 +97,13 @@ footer .foot{display:flex!important;flex-direction:column!important;align-items:
 footer .foot nav.footer-links{order:1!important;justify-content:center!important}
 footer .foot .footer-brand{order:2!important;align-items:center!important;text-align:center!important}
 footer .foot .footer-brand small{max-width:none!important;text-align:center!important}
+
+
+/* Footer navigation: larger type, centered as a single unit */
+footer .foot{width:min(var(--max),calc(100% - 48px));align-items:center!important;text-align:center!important}
+footer .foot nav.footer-links{width:100%!important;justify-content:center!important;align-items:center!important;gap:clamp(10px,2.5vw,18px)!important;font-size:clamp(13px,2vw,15px)!important;letter-spacing:1.35px!important}
+footer .foot nav.footer-links a{font-size:inherit!important;font-weight:800!important}
+footer .foot nav.footer-links>span{font-size:14px!important}
+footer .foot .footer-brand{width:100%;align-items:center!important;text-align:center!important}
+footer .foot .footer-brand small{font-size:10px!important;text-align:center!important}
+@media(max-width:520px){footer .foot{width:calc(100% - 28px)}footer .foot nav.footer-links{gap:9px!important;font-size:clamp(11px,3.2vw,13px)!important;letter-spacing:1px!important}}
