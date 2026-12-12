@@ -4,6 +4,7 @@ import { createTrailerFlowServer } from "../src/server.js";
 import { MemoryCache } from "../src/cache/memory-cache.js";
 import { SingleFlight } from "../src/cache/single-flight.js";
 import { config } from "../src/config.js";
+import { TokenBucketRateLimiter } from "../src/security/rate-limiter.js";
 
 async function withServer(options, run) {
   const server = createTrailerFlowServer({
@@ -53,6 +54,45 @@ test("control center ships a restrictive policy and baseline browser security he
     assert.equal(response.headers.get("x-frame-options"), "DENY");
     assert.equal(response.headers.get("referrer-policy"), "strict-origin-when-cross-origin");
     assert.match(response.headers.get("permissions-policy"), /camera=\(\)/);
+  });
+});
+
+test("control-center JavaScript is same-origin and no longer inline", async () => {
+  await withServer({}, async base => {
+    const page = await fetch(base + "/");
+    const html = await page.text();
+    assert.match(html, /<script src="\/app\.js" defer><\/script>/);
+    assert.doesNotMatch(html, /<script>\s*[^<]/);
+    assert.doesNotMatch(html, /brandfetch\.io/);
+    const script = await fetch(base + "/app.js");
+    assert.equal(script.status, 200);
+    assert.match(script.headers.get("content-type"), /javascript/);
+    assert.match(await script.text(), /updateStatus/);
+  });
+});
+
+test("CORS is limited to the public addon endpoints", async () => {
+  await withServer({}, async base => {
+    const manifestResponse = await fetch(base + "/manifest.json");
+    assert.equal(manifestResponse.headers.get("access-control-allow-origin"), "*");
+    const streamResponse = await fetch(base + "/stream/movie/not-a-valid-id.json");
+    assert.equal(streamResponse.headers.get("access-control-allow-origin"), "*");
+    const statusResponse = await fetch(base + "/api/status");
+    assert.equal(statusResponse.headers.get("access-control-allow-origin"), null);
+    const preflight = await fetch(base + "/api/status", { method: "OPTIONS" });
+    assert.equal(preflight.status, 405);
+  });
+});
+
+test("request throttling blocks bursts and ignores spoofed X-Forwarded-For", async () => {
+  const rateLimiter = new TokenBucketRateLimiter({ now: () => 1_000 });
+  await withServer({ rateLimiter }, async base => {
+    const first = await fetch(base + "/manifest.json", { headers: { "x-forwarded-for": "203.0.113.10" } });
+    const second = await fetch(base + "/manifest.json", { headers: { "x-forwarded-for": "203.0.113.99" } });
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 429);
+    assert.equal(second.headers.get("retry-after"), "2");
+    assert.equal(second.headers.get("access-control-allow-origin"), "*");
   });
 });
 
