@@ -13,7 +13,7 @@ import {
 } from "../src/providers/imdb.js";
 
 const isImdbGraphqlRequest = value => {
-  try { return new URL(String(value)).hostname === "graphql.imdb.com"; }
+  try { return new URL(String(value)).hostname === "api.graphql.imdb.com"; }
   catch { return false; }
 };
 
