@@ -81,27 +81,40 @@ async function toStreams(videos, inspectYoutube, signal) {
     catch { return [video.key, null]; }
   }));
   const observed = new Map(checks);
-  return ranked.filter(video => {
+  const eligible = ranked.filter(video => {
     const result = observed.get(video.key);
-    // Reject confirmed SD/480p-or-lower, but fail open when resolution is unknown.
-    return result?.available !== false && !(result?.available === true && Number(result.height) <= 480);
-  }).map(video => {
+    const height = Number(result?.height) || 0;
+    return result?.available !== false &&
+      !(result?.available === true && height > 0 && height <= 480);
+  }).sort((a, b) => {
+    const aObserved = observed.get(a.key)?.available === true ? Number(observed.get(a.key)?.height) || 0 : 0;
+    const bObserved = observed.get(b.key)?.available === true ? Number(observed.get(b.key)?.height) || 0 : 0;
+    return bObserved - aObserved ||
+      resolutionHint(b) - resolutionHint(a) ||
+      Number(b.official === true) - Number(a.official === true) ||
+      scoreVideo(b) - scoreVideo(a);
+  });
+
+  return eligible.map(video => {
     const hint = resolutionHint(video);
+    const result = observed.get(video.key);
+    const observedHeight = result?.available === true ? Number(result.height) || 0 : 0;
     return {
       name: "Trailer+ · TMDB",
       title: video.type + " · " +
-        (hint >= 1080 ? hint + "p hint · resolution unverified · " :
-          hint === 720 ? "HD hint · resolution unverified · " :
-            "resolution unverified · ") +
+        (observedHeight >= 720 ? observedHeight + "p observed · " :
+          hint >= 1080 ? hint + "p hint · resolution unverified · " :
+            hint === 720 ? "HD hint · resolution unverified · " :
+              "resolution unverified · ") +
         (video.name || "YouTube trailer"),
       ytId: video.key,
       source: "TMDB",
       type: video.type,
       official: Boolean(video.official),
-      height: hint,
+      height: observedHeight || hint,
       fallback: true,
       qualityVerified: false,
-      resolutionVerified: false
+      resolutionVerified: observedHeight > 0
     };
   });
 }
