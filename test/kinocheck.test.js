@@ -301,3 +301,25 @@ test("KinoCheck reports candidate rejection reasons without weakening validation
   assert.equal(rejection.resource_type_mismatch, 1);
   assert.equal(rejection.resource_id_mismatch, 1);
 });
+
+
+test("KinoCheck distinguishes an empty catalog response from an invalid video", async () => {
+  const provider = createKinoCheckProvider({
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({
+        tmdb_id: 378064,
+        trailer: null,
+        videos: []
+      })
+    })
+  });
+  assert.deepEqual(await provider.resolve({ tmdbId: "378064", type: "movie" }), []);
+  const diagnostics = provider.getStats().diagnostics;
+  assert.equal(diagnostics.candidateEntries, 0);
+  assert.equal(diagnostics.candidateRejections.invalid_video, 0);
+  assert.equal(diagnostics.nullTrailerResponses, 1);
+  assert.equal(diagnostics.emptyVideoResponses, 1);
+  assert.equal(diagnostics.noValidCandidates, 1);
+  assert.equal(diagnostics.lastOutcome, "no_catalog_videos");
+});
