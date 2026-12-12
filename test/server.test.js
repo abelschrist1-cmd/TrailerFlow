@@ -138,12 +138,12 @@ test("global request budget is a backstop across changing client addresses", asy
 test("provider logos are served as PNG assets with safe content headers", async () => {
   await withServer({}, async base => {
     for (const name of ["imdb", "tmdb"]) {
-      const response = await fetch(base + "/logos/" + name + ".png");
+      const response = await fetch(base + "/logos/" + name + ".svg");
       assert.equal(response.status, 200, name + " logo should exist");
-      assert.match(response.headers.get("content-type"), /image\/png/);
+      assert.match(response.headers.get("content-type"), /image\/svg\+xml/);
       assert.equal(response.headers.get("x-content-type-options"), "nosniff");
       const bytes = new Uint8Array(await response.arrayBuffer());
-      assert.deepEqual(Array.from(bytes.slice(0, 8)), [137, 80, 78, 71, 13, 10, 26, 10]);
+      assert.match(new TextDecoder().decode(bytes), /<svg[\s>]/);
     }
   });
 });
@@ -201,7 +201,7 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     const manifestResponse = await fetch(base + "/manifest.json", { cache: "no-store" });
     const manifest = await manifestResponse.json();
     assert.equal(status.version, manifest.version);
-    assert.equal(status.version, "5.1.0");
+    assert.equal(status.version, "5.2.0");
     assert.equal(status.resolutionPolicy.fallback, "TMDB → Tenrai (confirmed anime only)");
     assert.deepEqual(status.resolutionPolicy.providerOrder, ["IMDb", "TMDB", "Tenrai (confirmed anime only)"]);
     assert.equal(status.providers.tenraiAnimeTrailers, true);
