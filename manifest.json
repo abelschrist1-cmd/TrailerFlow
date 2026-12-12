@@ -1,15 +1,37 @@
 {
   "id": "com.trailerflow.nuvio",
-  "version": "0.11.0",
-  "name": "TrailerFlow",
-  "description": "Sequential single-trailer playback with exact-ID KinoCheck discovery and verified-HD IMDb priority.",
-  "types": ["movie", "series"],
-  "idPrefixes": ["tt", "tmdb:", "tvdb:"],
+  "version": "1.0.0",
+  "name": "Trailer+",
+  "description": "Intelligent single-trailer playback with multi-ID anime mapping, exact-match KinoCheck discovery and strict low-resolution rejection.",
+  "types": [
+    "movie",
+    "series"
+  ],
+  "idPrefixes": [
+    "tt",
+    "tmdb:",
+    "tvdb:",
+    "kitsu:",
+    "mal:",
+    "anilist:",
+    "anidb:"
+  ],
   "resources": [
     {
       "name": "stream",
-      "types": ["movie", "series"],
-      "idPrefixes": ["tt", "tmdb:", "tvdb:"]
+      "types": [
+        "movie",
+        "series"
+      ],
+      "idPrefixes": [
+        "tt",
+        "tmdb:",
+        "tvdb:",
+        "kitsu:",
+        "mal:",
+        "anilist:",
+        "anidb:"
+      ]
     }
   ],
   "catalogs": []
