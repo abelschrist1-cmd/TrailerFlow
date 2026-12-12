@@ -1,6 +1,6 @@
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
-const LOW_QUALITY = /\\b(?:SD|480p|480i|360p|360i|240p|144p)\\b/i;
-const UNRELATED = /\\b(?:amv|fan[\\s-]?(?:made|edit)|reaction|review|recap|ending explained|explained|breakdown|analysis|mashup|compilation|gameplay|walkthrough|parody|spoof|music video|opening theme|ending theme|full movie|behind the scenes|making of|featurette|interview|deleted scene|tv spot|commercial)\\b/i;
+const LOW_QUALITY = /\b(?:SD|480p|480i|360p|360i|240p|144p)\b/i;
+const UNRELATED = /\b(?:amv|fan[\s-]?(?:made|edit)|reaction|review|recap|ending explained|explained|breakdown|analysis|mashup|compilation|gameplay|walkthrough|parody|spoof|music video|opening theme|ending theme|full movie|behind the scenes|making of|featurette|interview|deleted scene|tv spot|commercial)\b/i;
 
 function collectPromoTrailers(payload) {
   const promo = Array.isArray(payload?.data?.promo) ? payload.data.promo : [];
@@ -20,8 +20,8 @@ function candidateScore(video, inspection) {
   const title = String(video?.title || "").toLowerCase();
   const views = Math.max(0, Number(video?.views) || 0);
   return height * 1_000_000 +
-    (/\\bofficial\\b/.test(title) ? 20_000 : 0) +
-    (/\\b(?:trailer|teaser)\\b/.test(title) ? 10_000 : 0) +
+    (/\bofficial\b/.test(title) ? 20_000 : 0) +
+    (/\b(?:trailer|teaser)\b/.test(title) ? 10_000 : 0) +
     Math.min(5_000, Math.log10(Math.max(1, views)) * 250);
 }
 
