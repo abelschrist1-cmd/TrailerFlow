@@ -1,0 +1,129 @@
+const NUMERIC_ID = /^[1-9]\d{0,11}$/;
+const IMDB_ID = /^tt\d{7,10}$/;
+
+function positiveId(value) {
+  const id = String(value ?? "").trim();
+  return NUMERIC_ID.test(id) ? id : null;
+}
+
+function externalSiteKey(value) {
+  return String(value || "").toLowerCase().replace(/[^a-z]/g, "");
+}
+
+export function createIdentifierResolver({
+  tmdbApiKey = "",
+  fetchImpl = fetch,
+  timeoutMs = 1200,
+  now = Date.now
+} = {}) {
+  const key = String(tmdbApiKey || "").trim();
+  const cache = new Map();
+  const budget = Math.max(300, Math.min(3000, Number(timeoutMs) || 1200));
+
+  async function getJson(url, signal, requestTimeout = budget) {
+    const timeout = AbortSignal.timeout(Math.max(250, Math.min(budget, requestTimeout || budget)));
+    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const response = await fetchImpl(url, {
+      headers: { accept: "application/vnd.api+json, application/json" },
+      signal: requestSignal
+    });
+    if (!response.ok) throw new Error("Identifier lookup responded " + response.status);
+    return response.json();
+  }
+
+  async function tmdbFind(externalId, source, type, signal) {
+    if (!key || !externalId) return null;
+    const url = new URL("https://api.themoviedb.org/3/find/" + encodeURIComponent(externalId));
+    url.searchParams.set("external_source", source);
+    url.searchParams.set("api_key", key);
+    const data = await getJson(url, signal);
+    const results = type === "movie" ? data.movie_results : data.tv_results;
+    const result = Array.isArray(results) ? results.find(item => positiveId(item?.id)) : null;
+    return result ? String(result.id) : null;
+  }
+
+  async function tmdbExternalIds(tmdbId, type, signal) {
+    if (!key || !positiveId(tmdbId)) return {};
+    const url = new URL("https://api.themoviedb.org/3/" +
+      (type === "movie" ? "movie/" : "tv/") + encodeURIComponent(tmdbId) + "/external_ids");
+    url.searchParams.set("api_key", key);
+    const data = await getJson(url, signal);
+    return {
+      imdbId: IMDB_ID.test(String(data?.imdb_id || "")) ? String(data.imdb_id) : null,
+      tvdbId: positiveId(data?.tvdb_id)
+    };
+  }
+
+  async function kitsuMappings(kitsuId, signal) {
+    const cacheKey = "kitsu:" + kitsuId;
+    const held = cache.get(cacheKey);
+    if (held && held.expiresAt > now()) return held.value;
+    const url = new URL("https://kitsu.io/api/edge/anime/" + encodeURIComponent(kitsuId));
+    url.searchParams.set("include", "mappings");
+    const payload = await getJson(url, signal);
+    const included = Array.isArray(payload?.included) ? payload.included : [];
+    const mappings = included
+      .filter(item => String(item?.type || "").toLowerCase() === "mappings")
+      .map(item => ({
+        site: externalSiteKey(item?.attributes?.externalSite),
+        id: String(item?.attributes?.externalId || "").trim()
+      }))
+      .filter(item => item.id);
+    cache.set(cacheKey, { value: mappings, expiresAt: now() + 24 * 60 * 60 * 1000 });
+    return mappings;
+  }
+
+  async function findKitsuAnimeId(source, externalId, signal) {
+    const site = source === "mal" ? "myanimelist/anime" :
+      source === "anilist" ? "anilist/anime" : "anidb";
+    const url = new URL("https://kitsu.io/api/edge/mappings");
+    url.searchParams.set("filter[externalSite]", site);
+    url.searchParams.set("filter[externalId]", String(externalId));
+    url.searchParams.set("include", "item");
+    const payload = await getJson(url, signal);
+    const item = (Array.isArray(payload?.data) ? payload.data : [])
+      .find(entry => String(entry?.attributes?.externalSite || "").toLowerCase() === site &&
+        String(entry?.attributes?.externalId || "") === String(externalId));
+    const included = Array.isArray(payload?.included) ? payload.included : [];
+    const relation = item?.relationships?.item?.data;
+    const anime = included.find(entry => entry?.id === relation?.id &&
+      String(entry?.type || "").toLowerCase() === "anime");
+    return anime?.id && positiveId(anime.id) ? String(anime.id) : null;
+  }
+
+  return {
+    timeoutMs: budget,
+    async resolve(parsed, type, { signal } = {}) {
+      if (!parsed || !["movie", "series"].includes(type)) return { ...parsed };
+      const result = { ...parsed };
+      let kitsuId = positiveId(parsed.kitsuId);
+      if (!kitsuId && parsed.malId) kitsuId = await findKitsuAnimeId("mal", parsed.malId, signal).catch(() => null);
+      if (!kitsuId && parsed.anilistId) kitsuId = await findKitsuAnimeId("anilist", parsed.anilistId, signal).catch(() => null);
+      if (!kitsuId && parsed.anidbId) kitsuId = await findKitsuAnimeId("anidb", parsed.anidbId, signal).catch(() => null);
+
+      if (kitsuId) {
+        result.kitsuId = kitsuId;
+        const mappings = await kitsuMappings(kitsuId, signal).catch(() => []);
+        const tvdb = mappings.find(item => ["thetvdb", "thetvdbseries", "tvdb"].includes(item.site));
+        const imdb = mappings.find(item => item.site === "imdb" && IMDB_ID.test(item.id));
+        const tmdb = mappings.find(item => ["themoviedb", "tmdb"].includes(item.site) && positiveId(item.id));
+        if (!result.tvdbId && tvdb) result.tvdbId = positiveId(tvdb.id);
+        if (!result.imdbId && imdb) result.imdbId = imdb.id;
+        if (!result.tmdbId && tmdb) result.tmdbId = positiveId(tmdb.id);
+      }
+
+      if (!result.tmdbId && result.imdbId) {
+        result.tmdbId = await tmdbFind(result.imdbId, "imdb_id", type, signal).catch(() => null);
+      }
+      if (!result.tmdbId && result.tvdbId) {
+        result.tmdbId = await tmdbFind(result.tvdbId, "tvdb_id", type, signal).catch(() => null);
+      }
+      if (result.tmdbId) {
+        const ids = await tmdbExternalIds(result.tmdbId, type, signal).catch(() => ({}));
+        if (!result.imdbId && ids.imdbId) result.imdbId = ids.imdbId;
+        if (!result.tvdbId && ids.tvdbId) result.tvdbId = ids.tvdbId;
+      }
+      return result;
+    }
+  };
+}
