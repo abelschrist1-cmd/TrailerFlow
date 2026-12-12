@@ -1,9 +1,9 @@
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
-const LOW_QUALITY = /\\b(?:SD|480p|480i|360p|360i|240p|144p)\\b/i;
-const UNRELATED = /\\b(?:amv|fan[\\s-]?(?:made|edit)|reaction|review|recap|ending explained|explained|breakdown|analysis|mashup|compilation|gameplay|walkthrough|parody|spoof|music video|opening theme|ending theme|full movie|behind the scenes|making of|featurette|interview|deleted scene|tv spot|commercial)\\b/i;
-const ENGLISH_DUB = /\\b(?:english[\\s-]?(?:dub(?:bed)?|audio|version)|dub(?:bed)?[\\s-]?in[\\s-]?english|eng[\\s-]?dub)\\b/i;
-const ENGLISH_TRAILER = /\\benglish[\\s-]+(?:official[\\s-]+)?(?:trailer|teaser|pv)\\b/i;
-const JAPANESE_SCRIPT = /[\\u3040-\\u30ff\\u3400-\\u9fff]/u;
+const LOW_QUALITY = /\b(?:SD|480p|480i|360p|360i|240p|144p)\b/i;
+const UNRELATED = /\b(?:amv|fan[\s-]?(?:made|edit)|reaction|review|recap|ending explained|explained|breakdown|analysis|mashup|compilation|gameplay|walkthrough|parody|spoof|music video|opening theme|ending theme|full movie|behind the scenes|making of|featurette|interview|deleted scene|tv spot|commercial)\b/i;
+const ENGLISH_DUB = /\b(?:english[\s-]?(?:dub(?:bed)?|audio|version)|dub(?:bed)?[\s-]?in[\s-]?english|eng[\s-]?dub)\b/i;
+const ENGLISH_TRAILER = /\benglish[\s-]+(?:official[\s-]+)?(?:trailer|teaser|pv)\b/i;
+const JAPANESE_SCRIPT = /[\u3040-\u30ff\u3400-\u9fff]/u;
 
 function languageTier(entry, video) {
   const text = [entry?.title, video?.title].filter(Boolean).join(" ");
@@ -33,8 +33,8 @@ function candidateScore(video, inspection) {
   const title = String(video?.title || "").toLowerCase();
   const views = Math.max(0, Number(video?.views) || 0);
   return height * 1_000_000 +
-    (/\\bofficial\\b/.test(title) ? 20_000 : 0) +
-    (/\\b(?:trailer|teaser)\\b/.test(title) ? 10_000 : 0) +
+    (/\bofficial\b/.test(title) ? 20_000 : 0) +
+    (/\b(?:trailer|teaser)\b/.test(title) ? 10_000 : 0) +
     Math.min(5_000, Math.log10(Math.max(1, views)) * 250);
 }
 
@@ -62,7 +62,7 @@ export function createTenraiProvider({
     async resolve({ malId, signal, timeoutMs: requestBudgetMs }) {
       stats.requests++;
       const id = String(malId || "");
-      if (!/^[1-9]\\d{0,11}$/.test(id)) {
+      if (!/^[1-9]\d{0,11}$/.test(id)) {
         stats.lastOutcome = "invalid_mal_id";
         return [];
       }
