@@ -65,6 +65,11 @@ export function createTrailerFlowServer({
 } = {}) {
   return createServer(async (req, res) => {
     try {
+      // Apply baseline browser protections consistently to every route.
+      res.setHeader("x-content-type-options", "nosniff");
+      res.setHeader("referrer-policy", "strict-origin-when-cross-origin");
+      res.setHeader("x-frame-options", "DENY");
+      res.setHeader("permissions-policy", "camera=(), microphone=(), geolocation=()");
       if (req.method === "OPTIONS") {
         res.writeHead(204, {
           "access-control-allow-origin": "*",
@@ -91,7 +96,11 @@ export function createTrailerFlowServer({
           res.writeHead(200, {
             "content-type": "text/html; charset=utf-8",
             "cache-control": "no-store",
-            "x-content-type-options": "nosniff"
+            "content-security-policy": "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data: https://cdn.brandfetch.io; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; connect-src 'self'",
+            "x-content-type-options": "nosniff",
+            "referrer-policy": "strict-origin-when-cross-origin",
+            "x-frame-options": "DENY",
+            "permissions-policy": "camera=(), microphone=(), geolocation=()"
           });
           return res.end(html);
         } catch {
