@@ -370,7 +370,7 @@ test("IMDb keeps a valid playback URL when its resolution metadata is unknown", 
   assert.match(result[0].title, /resolution unverified/i);
   assert.equal(result[0].qualityVerified, false);
   assert.equal(result[0].resolutionVerified, false);
-  assert.match(result[0].url, /DEF_AUTO\\.mp4$/);
+  assert.match(result[0].url, /DEF_AUTO\.mp4$/);
 });
 
 test("IMDb does not accept a known 720p or SD rendition as an unknown fallback", async () => {
