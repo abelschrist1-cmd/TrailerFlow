@@ -60,6 +60,38 @@ test("anime reaches Tenrai only after IMDb and TMDB produce no playable result",
   assert.equal(result.streams[0].ytId, "abcdefghijk");
 });
 
+test("a playable TMDB result prevents Tenrai from being queried for anime", async () => {
+  const calls = [];
+  const result = await resolveTrailer({
+    parsed: { ...ids(), malId: "16498" }, type: "series",
+    imdbProvider: { resolve: async () => { calls.push("IMDb"); return []; } },
+    identifierResolver: { resolve: async value => value },
+    tmdbProvider: { resolve: async () => { calls.push("TMDB"); return [{
+      source: "TMDB", ytId: "abcdefghijk", title: "Attack on Titan official trailer"
+    }]; } },
+    tenraiProvider: { resolve: async () => { calls.push("Tenrai"); return []; } }
+  });
+  assert.equal(result.source, "TMDB");
+  assert.deepEqual(calls, ["IMDb", "TMDB"]);
+});
+
+test("Attack on Titan MAL identity can reach Tenrai after both earlier providers fail", async () => {
+  const calls = [];
+  const result = await resolveTrailer({
+    parsed: { ...ids(), malId: "16498" }, type: "series",
+    imdbProvider: { resolve: async () => { calls.push("IMDb"); return []; } },
+    identifierResolver: { resolve: async value => value },
+    tmdbProvider: { resolve: async () => { calls.push("TMDB"); return []; } },
+    tenraiProvider: { resolve: async ({ malId }) => {
+      calls.push("Tenrai");
+      assert.equal(malId, "16498");
+      return [{ source: "Tenrai", ytId: "abcdefghijk", title: "Attack on Titan trailer" }];
+    } }
+  });
+  assert.equal(result.source, "Tenrai");
+  assert.deepEqual(calls, ["IMDb", "TMDB", "Tenrai"]);
+});
+
 test("Tenrai is never queried without a confirmed MAL anime ID", async () => {
   const calls = [];
   const result = await resolveTrailer({
