@@ -1,6 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
-<rect x="4" y="4" width="120" height="120" rx="29" fill="#05090D"/>
-<path d="M25 35.5C25 29.7 29.7 25 35.5 25H92.5C98.3 25 103 29.7 103 35.5V92.5C103 98.3 98.3 103 92.5 103H35.5C29.7 103 25 98.3 25 92.5V35.5Z" stroke="#83DDFB" stroke-width="5"/>
-<path d="M54 43.5C54 41.5 56.2 40.3 57.9 41.4L86.7 60C88.3 61.1 88.3 63.5 86.7 64.6L57.9 83.2C56.2 84.3 54 83.1 54 81.1V43.5Z" fill="#83DDFB"/>
-<path d="M18 64H31M97 64H110" stroke="#83DDFB" stroke-width="4" stroke-linecap="round"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title"><title id="title">Trailer+ mark</title><rect width="128" height="128" rx="26" fill="#080b0e"/><path d="M25 29h78v70H25z" fill="none" stroke="#8bdcf7" stroke-width="6" stroke-linejoin="round"/><path d="M54 43v42l34-21z" fill="#8bdcf7"/><path d="M17 64h12M99 64h12" stroke="#8bdcf7" stroke-width="5" stroke-linecap="square"/></svg>
