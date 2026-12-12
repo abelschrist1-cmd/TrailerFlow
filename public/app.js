@@ -71,9 +71,13 @@ el("copy").addEventListener("click",async()=>{const v=el("manifest");try{await n
       instance.unobserve(entry.target);
     });
   },{threshold:0.12,rootMargin:"0px 0px -36px 0px"});
-  targets.forEach((node,index)=>{
+  let providerIndex=0;
+  targets.forEach(node=>{
     node.classList.add("scroll-reveal");
-    if(node.classList.contains("provider"))node.classList.add("reveal-step-"+Math.min(index,4));
+    if(node.classList.contains("provider")){
+      providerIndex+=1;
+      node.classList.add("reveal-step-"+Math.min(providerIndex,3));
+    }
     observer.observe(node);
   });
 })();
