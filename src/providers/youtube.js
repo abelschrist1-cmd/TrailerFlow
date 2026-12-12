@@ -4,7 +4,7 @@ const CLIENT_VERSION = "2.20261210.01.00";
 function reportedHeight(format) {
   const numeric = Number(format?.height);
   if (Number.isFinite(numeric) && numeric > 0) return numeric;
-  const match = String(format?.qualityLabel || "").match(/(\\d{3,4})p/i);
+  const match = String(format?.qualityLabel || "").match(/(\d{3,4})p/i);
   return match ? Number(match[1]) : 0;
 }
 
