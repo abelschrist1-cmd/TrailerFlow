@@ -33,7 +33,7 @@ export async function resolveTrailer({
   if (!["movie", "series"].includes(type) || !parsed || typeof parsed !== "object") return finish(null, 300, []);
 
   if (identifierResolver && typeof identifierResolver.resolve === "function") {
-    const reserve = budgets.imdb + budgets.tmdb + (parsed.malId ? budgets.tenrai : 0) + budgets.kino;
+    const reserve = budgets.imdb + budgets.tmdb + budgets.tenrai + budgets.kino;
     const budget = allocate(remaining(started, deadlineMs, now), budgets.ids, reserve);
     if (budget > 0) {
       const began = now(); let error = null;
@@ -51,7 +51,7 @@ export async function resolveTrailer({
 
   // 1. IMDb — primary source for all supported movies and series.
   if (parsed.imdbId && imdbProvider) {
-    const reserve = budgets.tmdb + (parsed.malId ? budgets.tenrai : 0) + budgets.kino;
+    const reserve = budgets.tmdb + budgets.tenrai + budgets.kino;
     const budget = allocate(remaining(started, deadlineMs, now), budgets.imdb, reserve);
     if (budget > 0) {
       const began = now(); let results = [], error = null;
