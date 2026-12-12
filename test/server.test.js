@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTrailerFlowServer } from "../src/server.js";
+import { createTrailer+Server } from "../src/server.js";
 import { MemoryCache } from "../src/cache/memory-cache.js";
 import { SingleFlight } from "../src/cache/single-flight.js";
 import { config } from "../src/config.js";
 
 async function withServer(options, run) {
-  const server = createTrailerFlowServer({
+  const server = createTrailer+Server({
     appConfig: { ...config, resolutionTimeoutMs: 800, cacheTtlSeconds: 600 },
     cacheStore: new MemoryCache(600, 20),
     singleFlightStore: new SingleFlight(),
@@ -47,7 +47,7 @@ test("Nuvio movie stream route returns the exact streams envelope", async () => 
   const imdbProvider = {
     timeoutMs: 100,
     resolve: async () => [{
-      name: "TrailerFlow · IMDb",
+      name: "Trailer+ · IMDb",
       title: "IMDb · 1080p",
       url: "https://cdn.example/trailer.mp4",
       height: 1080,
@@ -62,7 +62,7 @@ test("Nuvio movie stream route returns the exact streams envelope", async () => 
     const payload = await response.json();
     assert.deepEqual(payload, {
       streams: [{
-        name: "TrailerFlow · IMDb",
+        name: "Trailer+ · IMDb",
         title: "IMDb · 1080p",
         url: "https://cdn.example/trailer.mp4"
       }]
