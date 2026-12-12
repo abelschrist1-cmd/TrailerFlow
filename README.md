@@ -14,18 +14,16 @@ One provider wins; one trailer is returned. Provider results are never mixed.
 
 ## AIOMetadata identifier compatibility
 
-The Stremio stream protocol gives an addon one content ID in the request path, even when the metadata record has multiple external IDs. AIOMetadata can use different canonical namespaces depending on its selected metadata provider and anime configuration.
+There is an important distinction between AIOMetadata's metadata IDs and what its trailer-addon bridge actually sends.
 
-Trailer+ accepts IMDb, TMDB, TVDB, Kitsu, MyAnimeList, AniList and AniDB identifiers, including season/episode suffixes for series.
+The current AIOMetadata trailer bridge derives a title target from an IMDb ID (meta.imdb_id, meta._imdbId, or an IMDb meta.id), then requests the addon as /stream/{type}/{imdbId}.json. It does not forward the complete MetaIds object to the trailer addon. AIOMetadata's internal ID mapper can use Kitsu, MAL, AniList, AniDB, TVDB and TMDB mapping data to populate an IMDb ID before that bridge runs.
 
-Before provider selection, Trailer+ enriches the incoming ID:
-- TMDB IDs are expanded through TMDB external IDs to retrieve IMDb and TVDB IDs.
-- IMDb and TVDB IDs are crosswalked through TMDB's /find endpoint.
-- Kitsu IDs are expanded through Kitsu's public JSON:API mappings, then TVDB/IMDb/TMDB mappings are used where present.
-- MAL, AniList and AniDB IDs are resolved through Kitsu's external mapping index before the same crosswalk.
-- Successful anime mappings are cached for 24 hours.
+Trailer+ therefore treats the incoming IMDb ID as the primary AIO contract and expands it through TMDB's exact /find and /external_ids endpoints. This recovers the associated TMDB and TVDB identifiers, allowing KinoCheck to be queried by IMDb first and TMDB second. It never uses a title-only guess.
 
-No title-only search is used. Mapping results must be exact; absent or contradictory external IDs remain absent.
+For direct addon clients that send their own canonical IDs, Trailer+ also accepts TMDB, TVDB, Kitsu, MyAnimeList, AniList and AniDB namespaces, including season/episode suffixes. Kitsu-family IDs are translated through Kitsu mappings and then TMDB where possible. These direct prefixes do not change AIOMetadata's current IMDb-only trailer bridge.
+
+**AIO limitation:** if AIOMetadata cannot resolve an IMDb ID for a title, its current trailer bridge does not call the trailer addon for that title. That is an upstream bridge/mapping limitation, not something Trailer+ can repair after the request was never made.
+
 
 ## KinoCheck lookup and candidate policy
 
@@ -87,12 +85,15 @@ Use the deployed manifest URL in AIOMetadata's trailer addon settings:
 
 https://YOUR-HOST/manifest.json
 
-Existing AIOMetadata catalogs, artwork and metadata-provider choices do not need to be changed.
+Existing AIOMetadata catalogs, artwork and metadata-provider choices do not need to be changed. After replacing the addon, clear AIOMetadata's cached trailer result for a test title: its default empty-answer TTL is 24 hours (configurable with TRAILER_ADDON_EMPTY_TTL).
 
 ## References
 
 - https://api.kinocheck.com/
 - https://hummingbird-me.github.io/api-docs/
+- https://github.com/cedya77/aiometadata/blob/dev/addon/lib/trailerProjection.ts
+- https://github.com/cedya77/aiometadata/blob/dev/addon/utils/metaIds.ts
+- https://github.com/cedya77/aiometadata/blob/dev/addon/lib/id-mapper.js
 - https://developer.themoviedb.org/docs/finding-data
 - https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md
 - https://nuvio.tv/docs/addon-protocol
