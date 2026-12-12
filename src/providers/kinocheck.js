@@ -9,29 +9,28 @@ function categoriesOf(video) {
     ? video.categories.map(value => String(value).trim().toLowerCase())
     : [];
 }
-function isTrailer(video) {
+function validateVideo(video, type, requestedImdbId, requestedTmdbId) {
+  if (!video || typeof video !== "object") return "invalid_video";
+  if (!YOUTUBE_ID.test(String(video.youtube_video_id || ""))) return "invalid_youtube_id";
   const categories = categoriesOf(video);
-  return categories.includes("trailer") && !categories.includes("clip") && !categories.includes("featurette");
-}
-function videoMatchesResource(video, type, requestedImdbId, requestedTmdbId) {
-  const resource = video?.resource;
-  if (!resource || typeof resource !== "object") return true;
-  const resourceType = String(resource.type || "").toLowerCase();
-  if (resourceType) {
-    const matchesType = type === "movie"
-      ? resourceType === "movie"
-      : resourceType === "show" || resourceType === "series";
-    if (!matchesType) return false;
+  if (categories.includes("clip") || categories.includes("featurette")) return "clip_or_featurette";
+  if (!categories.includes("trailer")) return "missing_trailer_category";
+  const resource = video.resource;
+  if (resource && typeof resource === "object") {
+    const resourceType = String(resource.type || "").toLowerCase();
+    if (resourceType) {
+      const matchesType = type === "movie"
+        ? resourceType === "movie"
+        : resourceType === "show" || resourceType === "series";
+      if (!matchesType) return "resource_type_mismatch";
+    }
+    if (requestedImdbId && resource.imdb_id && String(resource.imdb_id) !== requestedImdbId) return "resource_id_mismatch";
+    if (requestedTmdbId && resource.tmdb_id && String(resource.tmdb_id) !== requestedTmdbId) return "resource_id_mismatch";
   }
-  if (requestedImdbId && resource.imdb_id && String(resource.imdb_id) !== requestedImdbId) return false;
-  if (requestedTmdbId && resource.tmdb_id && String(resource.tmdb_id) !== requestedTmdbId) return false;
-  return true;
-}
-function safeVideo(video, type, requestedImdbId, requestedTmdbId) {
-  return Boolean(video && YOUTUBE_ID.test(String(video.youtube_video_id || "")) &&
-    isTrailer(video) && videoMatchesResource(video, type, requestedImdbId, requestedTmdbId) &&
-    !LOW_QUALITY.test(String(video.title || "")) &&
-    !UNRELATED.test(String(video.title || "")));
+  const title = String(video.title || "");
+  if (LOW_QUALITY.test(title)) return "low_quality_title";
+  if (UNRELATED.test(title)) return "unrelated_title";
+  return null;
 }
 function returnedId(payload, field) {
   const value = payload?.[field] ?? payload?.resource?.[field];
@@ -51,10 +50,17 @@ function videoScore(video, inspection, isDefault) {
     (/\b(?:theatrical|final)\s+trailer\b/.test(title) ? 2_000 : 0) +
     Math.min(1_000, Math.log10(Math.max(1, views)) * 100);
 }
+const REJECTION_REASONS = [
+  "invalid_video", "invalid_youtube_id", "missing_trailer_category",
+  "clip_or_featurette", "resource_type_mismatch", "resource_id_mismatch",
+  "low_quality_title", "unrelated_title"
+];
 function collectCandidates(payload, type, requestedImdbId, requestedTmdbId) {
   const entries = [];
+  const rejections = Object.fromEntries(REJECTION_REASONS.map(reason => [reason, 0]));
   const add = (video, isDefault = false) => {
-    if (!safeVideo(video, type, requestedImdbId, requestedTmdbId)) return;
+    const reason = validateVideo(video, type, requestedImdbId, requestedTmdbId);
+    if (reason) { rejections[reason]++; return; }
     const id = video.youtube_video_id;
     const existing = entries.find(item => item.video.youtube_video_id === id);
     if (existing) { existing.isDefault ||= isDefault; return; }
@@ -64,7 +70,7 @@ function collectCandidates(payload, type, requestedImdbId, requestedTmdbId) {
     for (const video of payload.trailer) add(video, true);
   } else add(payload?.trailer, true);
   for (const video of Array.isArray(payload?.videos) ? payload.videos : []) add(video, false);
-  return entries;
+  return { entries, rejections };
 }
 async function fetchJson(url, { fetchImpl, timeoutMs, signal, apiKey }) {
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
@@ -98,7 +104,15 @@ export function createKinoCheckProvider({
   const tvdbMapCache = new Map();
   let cooldownUntil = 0;
   let lastFailure = null;
-  const diagnostics = { requests: 0, selected: 0, cooldownSkips: 0, missingIdentifier: 0, tvdbMappingMisses: 0, notFound: 0, wrongResourceType: 0, echoedIdMismatches: 0, noValidCandidates: 0, inspectedCandidates: 0, unavailableRejected: 0, subHdRejected: 0, upstreamErrors: 0, lastOutcome: "not_run" };
+  const diagnostics = {
+    requests: 0, selected: 0, cooldownSkips: 0, missingIdentifier: 0,
+    tvdbMappingMisses: 0, notFound: 0, wrongResourceType: 0,
+    echoedIdMismatches: 0, noValidCandidates: 0, inspectedCandidates: 0,
+    unavailableRejected: 0, subHdRejected: 0, upstreamErrors: 0,
+    candidateEntries: 0,
+    candidateRejections: Object.fromEntries(REJECTION_REASONS.map(reason => [reason, 0])),
+    lastOutcome: "not_run"
+  };
   function outcome(value) { diagnostics.lastOutcome = value; }
 
   async function mapTvdbToTmdb(tvdbId, type, signal, requestBudget) {
@@ -182,7 +196,12 @@ export function createKinoCheckProvider({
       const echoedTmdb = returnedId(payload, "tmdb_id");
       if ((requestedImdbId && echoedImdb && echoedImdb !== requestedImdbId) || (requestedTmdbId && echoedTmdb && echoedTmdb !== requestedTmdbId)) { diagnostics.echoedIdMismatches++; outcome("echoed_id_mismatch"); return []; }
 
-      const candidates = collectCandidates(payload, type, requestedImdbId, requestedTmdbId);
+      const collected = collectCandidates(payload, type, requestedImdbId, requestedTmdbId);
+      const candidates = collected.entries;
+      diagnostics.candidateEntries += Object.values(collected.rejections).reduce((sum, count) => sum + count, 0) + candidates.length;
+      for (const [reason, count] of Object.entries(collected.rejections)) {
+        diagnostics.candidateRejections[reason] += count;
+      }
       if (!candidates.length) { diagnostics.noValidCandidates++; outcome("no_valid_candidates"); return []; }
       candidates.sort((a, b) =>
         Number(b.isDefault) - Number(a.isDefault) ||
