@@ -144,7 +144,7 @@ export function createTrailerFlowServer({
           res.writeHead(200, {
             "content-type": "text/html; charset=utf-8",
             "cache-control": "no-store",
-            "content-security-policy": "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; script-src-attr 'none'; connect-src 'self'",
+            "content-security-policy": "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data:; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; script-src-attr 'none'; connect-src 'self'",
             "x-content-type-options": "nosniff",
             "referrer-policy": "strict-origin-when-cross-origin",
             "x-frame-options": "DENY",
@@ -154,6 +154,21 @@ export function createTrailerFlowServer({
         } catch {
           res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
           return res.end("Trailer+ Control Center is unavailable.");
+        }
+      }
+
+      if (url.pathname === "/style.css") {
+        try {
+          const stylesheet = await readFile(join(here, "../public/style.css"), "utf8");
+          res.writeHead(200, {
+            "content-type": "text/css; charset=utf-8",
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff"
+          });
+          return res.end(stylesheet);
+        } catch {
+          res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+          return res.end("Stylesheet not found.");
         }
       }
 
