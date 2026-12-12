@@ -22,7 +22,7 @@ function isPlayable(item) {
   } catch { return false; }
 }
 function candidate(results, source) {
-  return (Array.isArray(results) ? results : []).find(item => item && item.source === source && isPlayable(item)) || null;
+  return (Array.isArray(results) ? results : []).find(item => item && (!item.source || item.source === source) && isPlayable(item)) || null;
 }
 function outcome(error, results) {
   if (error) return /timeout|deadline|abort/i.test(safeMessage(error)) ? "timeout" : "error";
@@ -58,7 +58,10 @@ export async function resolveTrailer({
     return candidate(results, source);
   };
 
+  let enriched = false;
   const enrich = async () => {
+    if (enriched) return;
+    enriched = true;
     if (!identifierResolver || typeof identifierResolver.resolve !== "function") return;
     const budget = allocate(remaining(started, deadlineMs, now), budgets.ids);
     if (!budget) return;
@@ -98,7 +101,7 @@ export async function resolveTrailer({
 
   // AIOMetadata sends IMDb IDs only; enrich after the primary attempt so it
   // cannot consume IMDb's time window.
-  if (parsed.imdbId) await enrich();
+  if (parsed.imdbId && !enriched) await enrich();
 
   // 2. TMDB — first fallback for all titles, including anime.
   const tmdbBudget = allocate(remaining(started, deadlineMs, now), budgets.tmdb, budgets.tenrai);
