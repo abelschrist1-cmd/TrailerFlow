@@ -39,7 +39,7 @@ export function createTenraiProvider({
     timeoutMs: budget,
     async resolve({ malId, signal, timeoutMs: requestBudgetMs }) {
       const id = String(malId || "");
-      if (!/^[1-9]\\d{0,11}$/.test(id)) return [];
+      if (!/^[1-9]\d{0,11}$/.test(id)) return [];
       const cached = cache.get(id);
       if (cached && cached.expiresAt > now()) return cached.value.map(item => ({ ...item }));
 
