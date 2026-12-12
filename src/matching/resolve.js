@@ -15,6 +15,11 @@ function remainingBudget(startedAt, deadlineMs, now) {
   return Math.max(0, Number(deadlineMs) - Math.max(0, now() - startedAt));
 }
 
+function stageBudget(remaining, totalDeadline, share, cap) {
+  const planned = Math.min(Number(cap) || Infinity, Math.max(50, Math.floor(Number(totalDeadline) * share)));
+  return Math.max(0, Math.min(remaining, planned));
+}
+
 function firstResult(results, source, accepts = item => Boolean(item?.ytId || item?.url)) {
   return (Array.isArray(results) ? results : [])
     .find(item => item && item.source === source && accepts(item)) || null;
@@ -32,9 +37,8 @@ function asStream(item, source, fallbackTitle = "trailer") {
 /**
  * Strict sequential fallback:
  * IMDb → TMDB → Tenrai (positively identified anime only) → KinoCheck.
- * The first provider returning a valid playable candidate wins. Providers are
- * never mixed, and every later provider is attempted only after an empty,
- * invalid, failed, or timed-out result from the preceding eligible provider.
+ * Each stage receives a bounded slice of the overall deadline so a slow
+ * upstream cannot consume the entire request and starve every later fallback.
  */
 export async function resolveTrailer({
   parsed,
@@ -52,33 +56,34 @@ export async function resolveTrailer({
     return { source: null, cacheTtlSeconds: 300, streams: [] };
   }
 
-  // AIOMetadata commonly supplies only IMDb. Enrich exact external IDs before
-  // selecting providers so TMDB, anime databases and KinoCheck can be queried.
+  // AIOMetadata commonly supplies only IMDb. Enrich exact IDs before routing,
+  // but reserve time for the actual provider chain.
   if (identifierResolver && typeof identifierResolver.resolve === "function") {
-    const budget = Math.max(1, Math.min(1800, Number(deadlineMs) || 4800));
-    try {
-      parsed = await resolveWithDeadline(
-        { timeoutMs: budget, resolve: (value, options) => identifierResolver.resolve(value, type, options) },
-        parsed,
-        { defaultTimeoutMs: budget, deadlineMs: budget }
-      );
-    } catch (error) {
-      console.warn("[ID enrichment] " + safeMessage(error));
+    const remaining = remainingBudget(startedAt, deadlineMs, now);
+    const budget = stageBudget(remaining, deadlineMs, 0.18, 1200);
+    if (budget > 0) {
+      try {
+        parsed = await resolveWithDeadline(
+          { timeoutMs: budget, resolve: (value, options) => identifierResolver.resolve(value, type, options) },
+          parsed,
+          { defaultTimeoutMs: budget, deadlineMs: budget }
+        );
+      } catch (error) {
+        console.warn("[ID enrichment] " + safeMessage(error));
+      }
     }
   }
 
   // 1. IMDb — primary source for every supported title.
   if (parsed.imdbId && imdbProvider) {
     const remaining = remainingBudget(startedAt, deadlineMs, now);
-    if (remaining > 0) {
+    const budget = stageBudget(remaining, deadlineMs, 0.22, Number(imdbProvider.timeoutMs) || 1400);
+    if (budget > 0) {
       try {
         const results = await resolveWithDeadline(
           imdbProvider,
           { ...parsed, type },
-          {
-            defaultTimeoutMs: remaining,
-            deadlineMs: Math.max(1, Math.min(remaining, Number(imdbProvider.timeoutMs) || remaining))
-          }
+          { defaultTimeoutMs: budget, deadlineMs: budget }
         );
         const ranked = rankCandidates((Array.isArray(results) ? results : []).map(item => ({
           name: item?.name || "Trailer+ · IMDb",
@@ -107,14 +112,15 @@ export async function resolveTrailer({
     }
   }
 
-  // 2. TMDB — always gets first fallback opportunity, including anime.
+  // 2. TMDB — first fallback for every title, including anime.
   let remaining = remainingBudget(startedAt, deadlineMs, now);
-  if (remaining > 0 && tmdbProvider) {
+  const tmdbBudget = stageBudget(remaining, deadlineMs, 0.22, 1500);
+  if (tmdbBudget > 0 && tmdbProvider) {
     try {
       const results = await resolveWithDeadline(
         tmdbProvider,
         { ...parsed, type },
-        { defaultTimeoutMs: remaining, deadlineMs: remaining }
+        { defaultTimeoutMs: tmdbBudget, deadlineMs: tmdbBudget }
       );
       const selected = firstResult(results, "TMDB");
       if (selected) {
@@ -130,17 +136,14 @@ export async function resolveTrailer({
   }
 
   // 3. Tenrai — only an exact MAL crosswalk proves anime identity.
-  // Never send ordinary animation or unclassified titles to this provider.
   remaining = remainingBudget(startedAt, deadlineMs, now);
-  if (remaining > 0 && parsed.malId && tenraiProvider) {
+  const tenraiBudget = stageBudget(remaining, deadlineMs, 0.16, Number(tenraiProvider?.timeoutMs) || 1200);
+  if (tenraiBudget > 0 && parsed.malId && tenraiProvider) {
     try {
       const results = await resolveWithDeadline(
         tenraiProvider,
         { ...parsed, type },
-        {
-          defaultTimeoutMs: remaining,
-          deadlineMs: Math.min(remaining, Number(tenraiProvider.timeoutMs) || remaining)
-        }
+        { defaultTimeoutMs: tenraiBudget, deadlineMs: tenraiBudget }
       );
       const selected = firstResult(results, "Tenrai", item => Boolean(item?.ytId));
       if (selected) {
@@ -157,18 +160,22 @@ export async function resolveTrailer({
 
   // 4. KinoCheck — final exact-ID fallback for movies and series.
   remaining = remainingBudget(startedAt, deadlineMs, now);
-  if (remaining > 0 && kinoCheckProvider) {
+  const kinoBudget = Math.min(remaining, 1800);
+  if (kinoBudget > 0 && kinoCheckProvider) {
     try {
+      const hasSecondExactId = Boolean(parsed.imdbId && parsed.tmdbId);
+      const firstKinoBudget = hasSecondExactId
+        ? Math.max(50, Math.floor(kinoBudget * 0.55))
+        : kinoBudget;
       let results = await resolveWithDeadline(
         kinoCheckProvider,
         { ...parsed, type },
-        { defaultTimeoutMs: remaining, deadlineMs: remaining }
+        { defaultTimeoutMs: firstKinoBudget, deadlineMs: firstKinoBudget }
       );
 
       // KinoCheck accepts one exact ID per lookup. If the IMDb lookup has no
       // playable result, retry with the distinct TMDB ID while budget remains.
-      if (!firstResult(results, "KinoCheck", item => Boolean(item?.ytId)) &&
-          parsed.imdbId && parsed.tmdbId) {
+      if (!firstResult(results, "KinoCheck", item => Boolean(item?.ytId)) && hasSecondExactId) {
         remaining = remainingBudget(startedAt, deadlineMs, now);
         if (remaining > 0) {
           results = await resolveWithDeadline(
