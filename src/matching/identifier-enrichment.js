@@ -95,6 +95,12 @@ export function createIdentifierResolver({
     timeoutMs: budget,
     async resolve(parsed, type, { signal } = {}) {
       if (!parsed || !["movie", "series"].includes(type)) return { ...parsed };
+      const inputKey = "resolved:" + type + ":" + [
+        parsed.imdbId || "", parsed.tmdbId || "", parsed.tvdbId || "",
+        parsed.kitsuId || "", parsed.malId || "", parsed.anilistId || "", parsed.anidbId || ""
+      ].join(":");
+      const cachedResult = cache.get(inputKey);
+      if (cachedResult && cachedResult.expiresAt > now()) return { ...cachedResult.value };
       const result = { ...parsed };
       let kitsuId = positiveId(parsed.kitsuId);
       if (!kitsuId && parsed.malId) kitsuId = await findKitsuAnimeId("mal", parsed.malId, signal).catch(() => null);
@@ -118,10 +124,15 @@ export function createIdentifierResolver({
       if (!result.tmdbId && result.tvdbId) {
         result.tmdbId = await tmdbFind(result.tvdbId, "tvdb_id", type, signal).catch(() => null);
       }
-      if (result.tmdbId) {
+      if (result.tmdbId && (!result.imdbId || !result.tvdbId)) {
         const ids = await tmdbExternalIds(result.tmdbId, type, signal).catch(() => ({}));
         if (!result.imdbId && ids.imdbId) result.imdbId = ids.imdbId;
         if (!result.tvdbId && ids.tvdbId) result.tvdbId = ids.tvdbId;
+      }
+      cache.set(inputKey, { value: { ...result }, expiresAt: now() + 24 * 60 * 60 * 1000 });
+      if (cache.size > 1000) {
+        for (const [key, value] of cache) if (value.expiresAt <= now()) cache.delete(key);
+        while (cache.size > 1000) cache.delete(cache.keys().next().value);
       }
       return result;
     }
