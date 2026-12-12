@@ -63,6 +63,11 @@ async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch, externalSig
   const safeTimeout = Math.max(250, Math.min(15_000, Number(timeoutMs) || 4500));
   const url = new URL("https://api.themoviedb.org/3" + path);
   url.searchParams.set("api_key", apiKey);
+  if (/\/videos(?:\?|$)/.test(path)) {
+    // Include English, untagged and Japanese trailers so anime is not
+    // silently limited to the API's default English-language result set.
+    url.searchParams.set("include_video_language", "en-US,null,ja-JP");
+  }
   const timeoutSignal = AbortSignal.timeout(safeTimeout);
   const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
   const response = await fetchImpl(url, { signal });
@@ -76,7 +81,7 @@ async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch, externalSig
 
 async function toStreams(videos, inspectYoutube, signal) {
   const ranked = rankVideos(videos);
-  const checks = await Promise.all(ranked.slice(0, 5).map(async video => {
+  const checks = await Promise.all(ranked.slice(0, 8).map(async video => {
     try { return [video.key, await inspectYoutube(video.key, { signal })]; }
     catch { return [video.key, null]; }
   }));
