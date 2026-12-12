@@ -171,7 +171,7 @@ test("AIOMetadata IMDb-only trailer request maps exactly through Kitsu to MAL", 
 test("IMDb-only AIO requests recover anime identity through TMDB TV then Kitsu mappings", async () => {
   const benchmarks = [
     { title: "The Apothecary Diaries", imdbId: "tt26743760", tmdbId: "220542", kitsuId: "47083", malId: "54492", anilistId: "161645" },
-    { title: "Attack on Titan", imdbId: "tt2560140", tmdbId: "1429", kitsuId: "36", malId: "16498", anilistId: "16498" },
+    { title: "Attack on Titan", imdbId: "tt2560140", tmdbId: "1429", kitsuId: "7442", malId: "16498", anilistId: "16498" },
     { title: "Bleach", imdbId: "tt0434665", tmdbId: "30984", kitsuId: "244", malId: "269", anilistId: "269" }
   ];
 
