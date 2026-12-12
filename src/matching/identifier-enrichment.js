@@ -224,7 +224,9 @@ export function createIdentifierResolver({
       }
 
       const result = { ...parsed };
-      const aniListIds = await aniListCrosswalk(result, signal);
+      const aniListIds = result.anilistId && !result.malId
+        ? await aniListCrosswalk(result, signal)
+        : {};
       if (!result.anilistId && aniListIds.anilistId) result.anilistId = aniListIds.anilistId;
       if (!result.malId && aniListIds.malId) result.malId = aniListIds.malId;
 
