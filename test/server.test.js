@@ -96,6 +96,7 @@ test("request throttling blocks bursts and ignores spoofed X-Forwarded-For", asy
   const seen = new Set();
   const rateLimiter = {
     consume(key) {
+      if (key.startsWith("global:")) return { allowed: true, retryAfterSeconds: 0 };
       if (seen.has(key)) return { allowed: false, retryAfterSeconds: 2 };
       seen.add(key);
       return { allowed: true, retryAfterSeconds: 0 };
@@ -108,6 +109,28 @@ test("request throttling blocks bursts and ignores spoofed X-Forwarded-For", asy
     assert.equal(second.status, 429);
     assert.equal(second.headers.get("retry-after"), "2");
     assert.equal(second.headers.get("access-control-allow-origin"), "*");
+  });
+});
+
+test("global request budget is a backstop across changing client addresses", async () => {
+  let globalCalls = 0;
+  const rateLimiter = {
+    consume(key) {
+      if (key === "global:stream") {
+        globalCalls++;
+        return { allowed: globalCalls === 1, retryAfterSeconds: 1 };
+      }
+      return { allowed: true, retryAfterSeconds: 0 };
+    }
+  };
+  await withServer({ rateLimiter }, async base => {
+    const first = await fetch(base + "/stream/movie/not-a-valid-id.json");
+    const second = await fetch(base + "/stream/movie/not-a-valid-id.json", {
+      headers: { "cf-connecting-ip": "203.0.113.200" }
+    });
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 429);
+    assert.equal(second.headers.get("retry-after"), "1");
   });
 });
 
