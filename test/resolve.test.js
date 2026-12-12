@@ -72,7 +72,7 @@ test("Tenrai is never queried without an exact MAL ID", async () => {
     parsed: ids(), type: "movie",
     imdbProvider: { resolve: async () => { calls.push("IMDb"); return []; } },
     identifierResolver: { resolve: async value => value },
-    tmdbProvider: { resolve: empty },
+    tmdbProvider: { resolve: async () => { calls.push("TMDB"); return []; } },
     tenraiProvider: { resolve: async () => { calls.push("Tenrai"); return []; } }
   });
   assert.deepEqual(calls, ["IMDb", "TMDB"]);
