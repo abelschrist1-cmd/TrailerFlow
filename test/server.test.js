@@ -1,12 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createTrailer+Server } from "../src/server.js";
+import { createTrailerFlowServer } from "../src/server.js";
 import { MemoryCache } from "../src/cache/memory-cache.js";
 import { SingleFlight } from "../src/cache/single-flight.js";
 import { config } from "../src/config.js";
 
 async function withServer(options, run) {
-  const server = createTrailer+Server({
+  const server = createTrailerFlowServer({
     appConfig: { ...config, resolutionTimeoutMs: 800, cacheTtlSeconds: 600 },
     cacheStore: new MemoryCache(600, 20),
     singleFlightStore: new SingleFlight(),
