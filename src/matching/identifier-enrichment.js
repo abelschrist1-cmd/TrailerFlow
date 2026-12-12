@@ -1,5 +1,5 @@
-const NUMERIC_ID = /^[1-9]\\d{0,11}$/;
-const IMDB_ID = /^tt\\d{7,10}$/;
+const NUMERIC_ID = /^[1-9]\d{0,11}$/;
+const IMDB_ID = /^tt\d{7,10}$/;
 const MAX_CACHE_ENTRIES = 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -185,12 +185,12 @@ export function createIdentifierResolver({
     return {};
   }
 
-  function applyKitsuMappings(result, mappings) {
+  function applyKitsuMappings(result, mappings, type) {
     const tvdb = firstMapping(mappings, ["thetvdb", "thetvdbseries", "tvdb"]);
     const imdb = firstMapping(mappings, ["imdb"], value => IMDB_ID.test(value));
-    const tmdb = firstMapping(mappings, [
-      "themoviedb", "themoviedbmovie", "themoviedbtv", "tmdb"
-    ]);
+    const tmdb = firstMapping(mappings, type === "movie"
+      ? ["themoviedbmovie", "themoviedb", "tmdb"]
+      : ["themoviedbtv", "themoviedb", "tmdb"]);
     const mal = firstMapping(mappings, ["myanimelistanime", "myanimelist"]);
     const anilist = firstMapping(mappings, ["anilistanime", "anilist"]);
     const anidb = firstMapping(mappings, ["anidb"]);
@@ -252,7 +252,7 @@ export function createIdentifierResolver({
       if (kitsuId) {
         result.kitsuId = kitsuId;
         const mappings = await kitsuMappings(kitsuId, signal).catch(() => []);
-        applyKitsuMappings(result, mappings);
+        applyKitsuMappings(result, mappings, type);
       }
 
       if (result.tmdbId && (!result.imdbId || !result.tvdbId)) {
