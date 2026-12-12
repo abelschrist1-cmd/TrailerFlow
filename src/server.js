@@ -24,7 +24,7 @@ const defaultIdentifierResolver = createIdentifierResolver({
   tmdbApiKey: config.tmdbApiKey,
   timeoutMs: Math.min(config.requestTimeoutMs, 1800)
 });
-const defaultImdbProvider = createImdbProvider({ timeoutMs: Math.min(config.requestTimeoutMs, 1400) });
+const defaultImdbProvider = createImdbProvider({ timeoutMs: Math.min(config.requestTimeoutMs, 2800) });
 const defaultYoutubeInspector = createYoutubeVerifier({ timeoutMs: 900 });
 const defaultKinoCheckProvider = createKinoCheckProvider({
   apiKey: config.kinoCheckApiKey,
