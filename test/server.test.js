@@ -69,9 +69,9 @@ test("control-center JavaScript is same-origin and no longer inline", async () =
     assert.doesNotMatch(html, /<style>/);
     assert.doesNotMatch(html, /<script>\s*[^<]/);
     assert.doesNotMatch(html, /brandfetch\.io/);
-    assert.match(html, /src="\/logos\/imdb\.svg\?v=6"/);
-    assert.match(html, /src="\/logos\/tmdb\.svg\?v=6"/);
-    assert.doesNotMatch(html, /kinocheck|\/logos\/imdb\.png|\/logos\/tmdb\.png/i);
+    assert.match(html, /src="\/logos\/imdb\.png\?v=7"/);
+    assert.match(html, /src="\/logos\/tmdb\.png\?v=7"/);
+    assert.doesNotMatch(html, /kinocheck/i);
     const script = await fetch(base + "/app.js");
     assert.equal(script.status, 200);
     assert.match(script.headers.get("content-type"), /javascript/);
@@ -148,8 +148,14 @@ test("provider logos are served as correct SVG assets with safe content headers"
       const bytes = new Uint8Array(await response.arrayBuffer());
       assert.match(new TextDecoder().decode(bytes), /<svg[\s>]/);
     }
-    assert.equal((await fetch(base + "/logos/imdb.png")).status, 404);
-    assert.equal((await fetch(base + "/logos/tmdb.png")).status, 404);
+    for (const name of ["imdb", "tmdb"]) {
+      const response = await fetch(base + "/logos/" + name + ".png");
+      assert.equal(response.status, 200, name + " PNG logo should exist");
+      assert.match(response.headers.get("content-type"), /image\\/png/);
+      assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      assert.deepEqual([...bytes.slice(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+    }
   });
 });
 
