@@ -205,6 +205,7 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     assert.equal(status.resolutionPolicy.fallback, "KinoCheck → TMDB");
     assert.deepEqual(status.resolutionPolicy.providerOrder, ["Tenrai (confirmed anime only)", "IMDb", "KinoCheck", "TMDB"]);
     assert.equal(status.providers.tenraiAnimeTrailers, true);
+    assert.ok(status.providerHealth.imdb);
     assert.ok(status.providerHealth.identifierEnrichment);
     assert.ok(status.providerHealth.tenrai);
     assert.equal(status.providerHealth.tenrai.lastOutcome, "not_requested");
