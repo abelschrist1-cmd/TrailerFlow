@@ -313,7 +313,7 @@ test("IMDb HLS inspection refuses redirects outside its trusted CDN", async () =
     requestOptions = options;
     return {
       ok: true,
-      text: async () => "#EXTM3U\\n#EXT-X-STREAM-INF:RESOLUTION=1920x1080\\n1080.m3u8"
+      text: async () => "#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1920x1080\n1080.m3u8"
     };
   });
   assert.equal(requestOptions.redirect, "error");
