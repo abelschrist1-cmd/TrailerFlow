@@ -2,6 +2,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join, resolve } from "node:path";
+import { isIP } from "node:net";
+import { TokenBucketRateLimiter } from "./security/rate-limiter.js";
 import { config } from "./config.js";
 import { parseVideoId } from "./matching/ids.js";
 import { createIdentifierResolver } from "./matching/identifier-enrichment.js";
@@ -17,6 +19,7 @@ import { createYoutubeVerifier } from "./providers/youtube.js";
 const here = dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(await readFile(join(here, "../manifest.json"), "utf8"));
 const defaultCache = new MemoryCache(config.cacheTtlSeconds, config.cacheMaxEntries);
+const defaultRateLimiter = new TokenBucketRateLimiter();
 const defaultSingleFlight = new SingleFlight();
 const defaultIdentifierResolver = createIdentifierResolver({
   tmdbApiKey: config.tmdbApiKey,
@@ -40,16 +43,33 @@ const defaultTmdbProvider = createTmdbProvider({
   inspectYoutube: defaultYoutubeInspector
 });
 
-function sendJson(res, data, maxAge = 300, status = 200, cacheControl = null) {
+function sendJson(res, data, maxAge = 300, status = 200, cacheControl = null, allowAddonCors = false) {
   if (res.destroyed || res.writableEnded) return;
-  res.writeHead(status, {
+  const headers = {
     "content-type": "application/json; charset=utf-8",
-    "access-control-allow-origin": "*",
-    "access-control-allow-methods": "GET, OPTIONS",
-    "cache-control": cacheControl || ("public, max-age=" + Math.max(0, Math.floor(maxAge))),
-    "x-content-type-options": "nosniff"
-  });
+    "cache-control": cacheControl || ("public, max-age=" + Math.max(0, Math.floor(maxAge)))
+  };
+  if (allowAddonCors) {
+    headers["access-control-allow-origin"] = "*";
+    headers["vary"] = "Origin";
+  }
+  res.writeHead(status, headers);
   res.end(JSON.stringify(data));
+}
+
+function clientAddress(req) {
+  // Render's edge proxy supplies CF-Connecting-IP. Never trust arbitrary
+  // X-Forwarded-For values: callers can prepend forged addresses to that list.
+  const edgeAddress = req.headers["cf-connecting-ip"];
+  if (typeof edgeAddress === "string" && isIP(edgeAddress.trim())) return edgeAddress.trim().toLowerCase();
+  return String(req.socket?.remoteAddress || "unknown").slice(0, 100).toLowerCase();
+}
+
+function ratePolicy(pathname) {
+  if (pathname === "/manifest.json") return { name: "manifest", capacity: 30, refillPerSecond: 0.5 };
+  if (pathname === "/api/status") return { name: "status", capacity: 20, refillPerSecond: 1 / 3 };
+  if (pathname.startsWith("/stream/")) return { name: "stream", capacity: 60, refillPerSecond: 1 };
+  return null;
 }
 
 export function createTrailerFlowServer({
@@ -64,18 +84,38 @@ export function createTrailerFlowServer({
   tenraiProvider = defaultTenraiProvider
 } = {}) {
   return createServer(async (req, res) => {
+    let allowAddonCors = false;
     try {
-      // Apply baseline browser protections consistently to every route.
+      // Baseline protections apply to every response, including errors.
       res.setHeader("x-content-type-options", "nosniff");
       res.setHeader("referrer-policy", "strict-origin-when-cross-origin");
       res.setHeader("x-frame-options", "DENY");
       res.setHeader("permissions-policy", "camera=(), microphone=(), geolocation=()");
+      res.setHeader("x-permitted-cross-domain-policies", "none");
+      res.setHeader("x-dns-prefetch-control", "off");
+      res.setHeader("cross-origin-opener-policy", "same-origin");
+      if (process.env.NODE_ENV === "production") {
+        res.setHeader("strict-transport-security", "max-age=31536000; includeSubDomains");
+      }
+
+      const rawUrl = req.url || "/";
+      if (rawUrl.length > 2048) {
+        res.writeHead(414, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+        return res.end("URI too long.");
+      }
+      const url = new URL(rawUrl, "http://localhost");
+      allowAddonCors = url.pathname === "/manifest.json" || url.pathname.startsWith("/stream/");
+
       if (req.method === "OPTIONS") {
+        if (!allowAddonCors) {
+          res.writeHead(405, { "allow": "GET", "cache-control": "no-store" });
+          return res.end();
+        }
         res.writeHead(204, {
           "access-control-allow-origin": "*",
           "access-control-allow-methods": "GET, OPTIONS",
-          "access-control-allow-headers": "content-type",
-          "access-control-max-age": "86400"
+          "access-control-max-age": "86400",
+          "vary": "Origin"
         });
         return res.end();
       }
@@ -96,7 +136,7 @@ export function createTrailerFlowServer({
           res.writeHead(200, {
             "content-type": "text/html; charset=utf-8",
             "cache-control": "no-store",
-            "content-security-policy": "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data: https://cdn.brandfetch.io; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self' 'unsafe-inline'; connect-src 'self'",
+            "content-security-policy": "default-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'; object-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; script-src-attr 'none'; connect-src 'self'",
             "x-content-type-options": "nosniff",
             "referrer-policy": "strict-origin-when-cross-origin",
             "x-frame-options": "DENY",
@@ -106,6 +146,21 @@ export function createTrailerFlowServer({
         } catch {
           res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
           return res.end("Trailer+ Control Center is unavailable.");
+        }
+      }
+
+      if (url.pathname === "/app.js") {
+        try {
+          const script = await readFile(join(here, "../public/app.js"), "utf8");
+          res.writeHead(200, {
+            "content-type": "text/javascript; charset=utf-8",
+            "cache-control": "no-store",
+            "x-content-type-options": "nosniff"
+          });
+          return res.end(script);
+        } catch {
+          res.writeHead(404, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" });
+          return res.end("Application script not found.");
         }
       }
 
@@ -144,7 +199,7 @@ export function createTrailerFlowServer({
         }
       }
 
-      if (url.pathname === "/manifest.json") return sendJson(res, appManifest, 0, 200, "no-store");
+      if (url.pathname === "/manifest.json") return sendJson(res, appManifest, 0, 200, "no-store", true);
 
       if (url.pathname === "/api/status") return sendJson(res, {
         ok: true,
@@ -188,7 +243,7 @@ export function createTrailerFlowServer({
         },
         integration: "aiometadata-stream-v2",
         qualityPolicy: "anime-tenrai-reject-confirmed-480p-or-lower-allow-unknown; imdb-verified-1080p-kinoCheck-hd-tmdb-flexible"
-      }, 30);
+      }, 0, 200, "no-store");
 
       const parts = url.pathname.split("/");
       if (parts.length !== 4 || parts[1] !== "stream" ||
@@ -208,7 +263,7 @@ export function createTrailerFlowServer({
 
       // Nuvio expects the standard stream envelope. Invalid IDs are a clean
       // empty result, not an exception or an HTML error page.
-      if (!parsed) return sendJson(res, { streams: [] }, 60);
+      if (!parsed) return sendJson(res, { streams: [] }, 60, 200, null, true);
 
       const sourceId = parsed.imdbId || (parsed.tmdbId ? "tmdb:" + parsed.tmdbId :
         parsed.tvdbId ? "tvdb:" + parsed.tvdbId :
@@ -218,7 +273,7 @@ export function createTrailerFlowServer({
                 "anidb:" + parsed.anidbId);
       const cacheKey = [type, sourceId, parsed.season ?? "", parsed.episode ?? ""].join(":");
       const cached = cacheStore.get(cacheKey);
-      if (cached !== undefined) return sendJson(res, { streams: cached }, 300);
+      if (cached !== undefined) return sendJson(res, { streams: cached }, 300, 200, null, true);
 
       const resolution = await singleFlightStore.run(cacheKey, async () => {
         const result = await resolveTrailer({
@@ -240,12 +295,12 @@ export function createTrailerFlowServer({
         return { streams, cacheTtl };
       });
 
-      return sendJson(res, { streams: resolution.streams }, Math.min(resolution.cacheTtl, 300));
+      return sendJson(res, { streams: resolution.streams }, Math.min(resolution.cacheTtl, 300), 200, null, true);
     } catch (error) {
       console.error("[request] " + (error instanceof Error ? error.message : "unexpected failure"));
       // Keep the addon's response contract stable for Nuvio even during
       // transient upstream failures. Do not leak provider errors to clients.
-      if (!res.headersSent) return sendJson(res, { streams: [] }, 0, 200);
+      if (!res.headersSent) return sendJson(res, { streams: [] }, 0, 200, "no-store", allowAddonCors);
       if (!res.writableEnded && !res.destroyed) res.end();
     }
   });
@@ -254,6 +309,11 @@ export function createTrailerFlowServer({
 const invokedPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : "";
 if (invokedPath === import.meta.url) {
   const server = createTrailerFlowServer();
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 15_000;
+  server.keepAliveTimeout = 5_000;
+  server.maxHeadersCount = 50;
+  server.maxRequestsPerSocket = 1000;
   server.listen(config.port, () => {
     console.log("Trailer+ listening on http://localhost:" + config.port);
   });
