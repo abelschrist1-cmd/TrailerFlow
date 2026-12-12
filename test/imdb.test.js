@@ -382,3 +382,42 @@ test("IMDb accepts verified 720p HD but rejects confirmed SD", async () => {
   const sd = await selectPlayback({ id: "vi123456790", encodings: [enc("DEF_SD")] }, async () => { throw new Error("no HLS"); });
   assert.equal(sd,null);
 });
+
+
+test("IMDb title-page fallback skips a broken first video page and finds the next usable trailer", async () => {
+  const titleHtml = '<script id="__NEXT_DATA__">' + JSON.stringify({
+    props: { pageProps: { aboveTheFoldData: { primaryVideos: { edges: [
+      { node: { id: "vi123456789", playbackURLs: [] } },
+      { node: { id: "vi123456790", playbackURLs: [] } }
+    ] } } }
+  }) + '</script>';
+  const goodVideoHtml = '<script id="__NEXT_DATA__">' + JSON.stringify({
+    props: { pageProps: { videoPlaybackData: { video: {
+      id: "vi123456790", playbackURLs: [enc("DEF_1080p")]
+    } } } }
+  }) + '</script>';
+  const calls = [];
+  const fetchImpl = async url => {
+    const value = String(url);
+    calls.push(value);
+    if (value.includes("graphql.imdb.com")) return {
+      ok: true, status: 200,
+      json: async () => ({ data: { title: { primaryVideos: { edges: [
+        { node: { id: "vi123456789", playbackURLs: [] } }
+      ] } } } })
+    };
+    if (value.includes("/title/tt1234567/")) return {
+      ok: true, status: 200, text: async () => titleHtml
+    };
+    if (value.includes("/video/vi123456789/")) return { ok: false, status: 404 };
+    if (value.includes("/video/vi123456790/")) return {
+      ok: true, status: 200, text: async () => goodVideoHtml
+    };
+    throw new Error("unexpected URL " + value);
+  };
+  const provider = createImdbProvider({ fetchImpl });
+  const result = await provider.resolve({ imdbId: "tt1234567" });
+  assert.equal(result[0].source, "IMDb");
+  assert.match(result[0].url, /1080p\.mp4$/);
+  assert.ok(calls.some(url => url.includes("/video/vi123456790/")));
+});
