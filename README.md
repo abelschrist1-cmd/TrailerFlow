@@ -2,7 +2,7 @@
 
 **An ID-aware trailer discovery and playback addon for Nuvio and AIOMetadata.**
 
-TrailerPlus returns one playable trailer using a strict, sequential provider chain:
+TrailerPlus 5.3.0 returns one playable trailer using a strict, sequential provider chain:
 
 1. **IMDb — primary.** Uses the incoming IMDb title ID and returns a direct IMDb MP4/HLS playback URL when available.
 2. **TMDB — first fallback.** Resolves the exact title ID and returns a valid YouTube trailer ID when IMDb has no usable playback result.
@@ -29,6 +29,12 @@ The addon responds to `/stream/{type}/{videoId}.json` with the standard Stremio/
 A direct file result uses `url` instead of `ytId`. YouTube IDs are passed in the protocol's native `ytId` field so Nuvio can resolve and play them in its own player; the addon does not return temporary, IP-bound YouTube media URLs.
 
 A provider is considered successful only when it returns a valid HTTPS playback URL or an 11-character YouTube video ID. Empty, malformed, or unusable candidates trigger the next provider. A later provider is never queried after a valid earlier result. Exactly one stream is returned.
+
+## Series and episode matching
+
+For series requests with both season and episode numbers, TMDB is queried in relevance order: episode videos first, then season videos, then series-level videos. An empty, unavailable, or unusable episode result does not block broader trailer discovery. IMDb remains title-level because its primary video collection is attached to the title.
+
+IMDb title-page fallback inspects multiple exposed video IDs instead of giving up after the first unusable video page. A private, missing, or malformed first video no longer hides a valid later trailer.
 
 ## AIOMetadata compatibility
 
