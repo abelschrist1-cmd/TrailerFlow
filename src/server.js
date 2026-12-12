@@ -153,7 +153,12 @@ export function createTrailer+Server({
       // empty result, not an exception or an HTML error page.
       if (!parsed) return sendJson(res, { streams: [] }, 60);
 
-      const sourceId = parsed.imdbId || (parsed.tmdbId ? "tmdb:" + parsed.tmdbId : "tvdb:" + parsed.tvdbId);
+      const sourceId = parsed.imdbId || (parsed.tmdbId ? "tmdb:" + parsed.tmdbId :
+        parsed.tvdbId ? "tvdb:" + parsed.tvdbId :
+          parsed.kitsuId ? "kitsu:" + parsed.kitsuId :
+            parsed.malId ? "mal:" + parsed.malId :
+              parsed.anilistId ? "anilist:" + parsed.anilistId :
+                "anidb:" + parsed.anidbId);
       const cacheKey = [type, sourceId, parsed.season ?? "", parsed.episode ?? ""].join(":");
       const cached = cacheStore.get(cacheKey);
       if (cached !== undefined) return sendJson(res, { streams: cached }, 300);
