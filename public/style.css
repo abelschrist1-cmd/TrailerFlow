@@ -90,3 +90,10 @@ footer .foot nav.footer-links{display:flex!important;flex-direction:row!importan
 footer .foot nav.footer-links a{display:inline-block!important;white-space:nowrap!important}
 footer .foot nav.footer-links>span{display:inline-block!important;flex:0 0 auto!important;color:#fff!important}
 @media(max-width:520px){footer .foot{flex-direction:column!important;align-items:center!important}footer .foot nav.footer-links{flex-direction:row!important}}
+
+
+/* Footer: horizontal links first, disclaimer directly underneath */
+footer .foot{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:12px!important;text-align:center!important}
+footer .foot nav.footer-links{order:1!important;justify-content:center!important}
+footer .foot .footer-brand{order:2!important;align-items:center!important;text-align:center!important}
+footer .foot .footer-brand small{max-width:none!important;text-align:center!important}
