@@ -19,10 +19,9 @@ async function updateStatus(){
     el("mappings").textContent=Number.isFinite(ids.kitsuMappingMatches)?String(ids.kitsuMappingMatches):"0";
     el("selected").textContent=Number.isFinite(anime.selected)?String(anime.selected):"0";
     const detail=[
-      "Tenrai "+(providers.tenraiAnimeTrailers?"enabled":"unavailable"),
       "IMDb "+(providers.imdb?"enabled":"unavailable"),
-      "KinoCheck "+(providers.kinoCheck?"enabled":"unavailable"),
       "TMDB "+(providers.tmdb?"configured":"not configured"),
+      "Tenrai "+(providers.tenraiAnimeTrailers?"enabled":"unavailable"),
       "YouTube inspection "+(providers.youtubeResolutionInspection?"active":"unavailable"),
       "Last anime outcome: "+String(anime.lastOutcome||"not reported").replaceAll("_"," ")
     ];
