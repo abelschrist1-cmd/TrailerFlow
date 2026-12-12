@@ -134,6 +134,8 @@ export function createTrailerFlowServer({
           youtubeSmartSearch: false
         },
         providerHealth: {
+          identifierEnrichment: typeof identifierResolver?.getStats === "function" ? identifierResolver.getStats() : null,
+          tenrai: typeof tenraiProvider?.getStats === "function" ? tenraiProvider.getStats() : null,
           kinoCheck: typeof kinoCheckProvider?.getStats === "function" ? kinoCheckProvider.getStats() : null
         },
         performance: {
