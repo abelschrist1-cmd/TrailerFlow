@@ -11,7 +11,7 @@ main{width:min(980px,calc(100% - 36px));margin:0 auto;padding:42px 0 70px}.top{d
 </style></head>
 <body><main>
 <header class="top"><div class="brand"><div class="mark"><svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2"><path d="m8 5 11 7-11 7z"/></svg></div>Trailer+</div><span class="pill" id="health">Checking service…</span></header>
-<section class="hero"><div class="eyebrow">Control Center · Nuvio Addon</div><h1>Every title deserves<br>its trailer.</h1><p>IMDb remains strict: verified 1080p+ only. Trailer+ enriches AIOMetadata IDs across IMDb, TMDB, TVDB and anime mapping sources, then searches KinoCheck before TMDB.</p></section>
+<section class="hero"><div class="eyebrow">Control Center · Nuvio Addon</div><h1>Every title deserves<br>its trailer.</h1><p>IMDb remains strict: verified 1080p+ only. AIOMetadata supplies an IMDb ID; Trailer+ expands it to TMDB/TVDB, then checks KinoCheck by exact ID before the final TMDB fallback.</p></section>
 <div class="grid">
 <section class="panel"><h2>Resolution policy</h2><p class="sub">Sequential provider selection. One winning source and one trailer per request.</p>
 <div class="status"><div><b>IMDb primary</b><small>Verified 1080p+ only · no 720p fallback</small></div><span class="state ok">Priority 1</span></div>
@@ -25,7 +25,7 @@ main{width:min(980px,calc(100% - 36px));margin:0 auto;padding:42px 0 70px}.top{d
 <div class="status"><div><b>Addon protocol</b><small>AIOMetadata multi-ID stream integration</small></div><span class="state ok">Ready</span></div>
 <div class="metrics"><div class="metric"><strong id="cacheEntries">—</strong><span>Cache entries</span></div><div class="metric"><strong id="cacheHits">—</strong><span>Cache hits</span></div><div class="metric"><strong id="inFlight">—</strong><span>Resolving now</span></div></div></section>
 <section class="panel"><h2>Smart trailer engine</h2><p class="sub">ID enrichment → IMDb verified 1080p+ → KinoCheck HD → TMDB flexible fallback.</p>
-<div class="steps"><div class="step"><span class="num">1</span><p><b>Validate</b><br>Translate Kitsu, MAL, AniList and AniDB IDs; enrich IMDb, TMDB and TVDB IDs; reject unrelated videos.</p></div>
+<div class="steps"><div class="step"><span class="num">1</span><p><b>Validate</b><br>Crosswalk AIO's IMDb ID to TMDB/TVDB; direct Kitsu, MAL, AniList and AniDB IDs are also accepted. Reject unrelated videos.</p></div>
 <div class="step"><span class="num">2</span><p><b>Inspect playback</b><br>Verify candidate availability and observed quality; reject confirmed low-resolution or unavailable videos.</p></div>
 <div class="step"><span class="num">3</span><p><b>Choose one winner</b><br>Return the best valid trailer from the first provider that succeeds. Never mix sources.</p></div></div></section>
 <section class="panel"><h2>Performance & resilience</h2><p class="sub">Fewer duplicate lookups, predictable memory use, safer caching.</p>
