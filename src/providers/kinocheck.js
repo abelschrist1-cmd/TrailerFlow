@@ -59,6 +59,9 @@ function collectCandidates(payload, type, requestedImdbId, requestedTmdbId) {
   const entries = [];
   const rejections = Object.fromEntries(REJECTION_REASONS.map(reason => [reason, 0]));
   const add = (video, isDefault = false) => {
+    // KinoCheck documents trailer: null when no default trailer exists.
+    // Null is an empty slot, not a malformed candidate.
+    if (video === null || video === undefined) return;
     const reason = validateVideo(video, type, requestedImdbId, requestedTmdbId);
     if (reason) { rejections[reason]++; return; }
     const id = video.youtube_video_id;
