@@ -1,6 +1,12 @@
 import { rankCandidates } from "./rank.js";
 import { resolveWithDeadline } from "./provider-deadline.js";
 
+function sourceTitle(value, source) {
+  const title = String(value || "Trailer");
+  const prefix = source + " ·";
+  return title.startsWith(prefix) ? title : prefix + " " + title;
+}
+
 function safeMessage(error) {
   return error instanceof Error ? error.message : String(error || "unknown provider error");
 }
@@ -62,7 +68,7 @@ export async function resolveTrailer({
               cacheTtlSeconds: Number(selected.cacheTtlSeconds) || 1800,
               streams: [{
                 name: selected.name || "Trailer+ · Tenrai",
-                title: selected.title || "Tenrai · Anime trailer",
+                title: sourceTitle(selected.title || "Anime trailer", "Tenrai"),
                 ytId: selected.ytId
               }]
             };
@@ -87,7 +93,7 @@ export async function resolveTrailer({
 
       const imdbPool = rankCandidates((Array.isArray(imdbResults) ? imdbResults : []).map(item => ({
         name: item?.name || "TrailerFlow · IMDb",
-        title: item?.title || "IMDb trailer",
+        title: sourceTitle(item?.title || "trailer", "IMDb"),
         height: Number(item?.height) || 0,
         official: item?.official === true,
         trailer: true,
@@ -158,7 +164,7 @@ export async function resolveTrailer({
         .slice(0, 1)
         .map(item => ({
           name: item.name || "TrailerFlow · KinoCheck",
-          title: item.title || "KinoCheck · trailer",
+          title: sourceTitle(item.title || "trailer", "KinoCheck"),
           ytId: item.ytId,
 
         }));
@@ -195,7 +201,7 @@ export async function resolveTrailer({
       .slice(0, 1)
       .map(item => ({
         name: item.name || "TrailerFlow · TMDB",
-        title: item.title || "TMDB trailer · resolution unverified",
+        title: sourceTitle(item.title || "trailer · resolution unverified", "TMDB"),
         ...(item.url ? { url: item.url } : {}),
         ...(item.ytId ? { ytId: item.ytId } : {})
       }));
