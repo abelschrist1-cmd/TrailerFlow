@@ -4,7 +4,7 @@ import { resolveTrailer } from "../src/matching/resolve.js";
 import { createImdbProvider } from "../src/providers/imdb.js";
 
 const imdbStream = {
-  name: "Trailer+ · IMDb",
+  name: "TrailerPlus · IMDb",
   title: "IMDb · 1080p",
   url: "https://imdb.example/trailer.mp4",
   height: 1080,
