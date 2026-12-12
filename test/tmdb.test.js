@@ -176,7 +176,7 @@ test("episode video absence falls back to season trailers and then series traile
 });
 
 
-test("TMDB bounds YouTube preflight to the top three candidates under load", async () => {
+test("TMDB bounds YouTube preflight to the ranked candidate set under load", async () => {
   const inspected = [];
   const fetchImpl = async () => ({ ok: true, json: async () => ({ results: [
     { site: "YouTube", key: "abcdefghijk", type: "Trailer", name: "4K Official Trailer" },
@@ -191,6 +191,39 @@ test("TMDB bounds YouTube preflight to the top three candidates under load", asy
     inspectYoutube: async id => { inspected.push(id); return null; }
   });
   const result = await provider.resolve({ tmdbId: "603", type: "movie" });
-  assert.equal(inspected.length, 3);
-  assert.equal(result.length, 5, "uninspected valid candidates remain eligible as unknown-resolution fallbacks");
+  assert.equal(inspected.length, 5);
+  assert.equal(result.length, 5, "valid candidates remain eligible as unknown-resolution fallbacks");
+});
+
+
+test("TMDB excludes a trailer only when YouTube verifies the uploader as KinoCheck", async () => {
+  const fetchImpl = async () => ({ ok: true, json: async () => ({ results: [
+    { site: "YouTube", key: "abcdefghijk", type: "Trailer", name: "Official Trailer", official: true },
+    { site: "YouTube", key: "lmnopqrstuv", type: "Trailer", name: "Official Trailer", official: true },
+    { site: "YouTube", key: "mnopqrstuvw", type: "Trailer", name: "Official Trailer", official: true }
+  ] }) });
+  const provider = createTmdbProvider({
+    apiKey: "test-key",
+    fetchImpl,
+    inspectYoutube: async id => id === "abcdefghijk"
+      ? { available: true, height: 1080, authorName: "KinoCheck" }
+      : id === "lmnopqrstuv"
+        ? { available: true, height: 1080, authorName: "Official Studio" }
+        : null
+  });
+  const result = await provider.resolve({ tmdbId: "603", type: "movie" });
+  assert.deepEqual(result.map(item => item.ytId), ["lmnopqrstuv", "mnopqrstuvw"]);
+});
+
+test("TMDB does not reject unknown uploader identity or titles that merely mention KinoCheck", async () => {
+  const fetchImpl = async () => ({ ok: true, json: async () => ({ results: [
+    { site: "YouTube", key: "abcdefghijk", type: "Trailer", name: "KinoCheck Official Trailer" }
+  ] }) });
+  const provider = createTmdbProvider({
+    apiKey: "test-key",
+    fetchImpl,
+    inspectYoutube: async () => ({ available: null, height: 0 })
+  });
+  const result = await provider.resolve({ tmdbId: "603", type: "movie" });
+  assert.deepEqual(result.map(item => item.ytId), ["abcdefghijk"]);
 });
