@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { resolveTrailer } from "../src/matching/resolve.js";
 
-test("KinoCheck retries with a second exact ID before TMDB fallback", async () => {
+test("TMDB is tried before final KinoCheck fallback, which retries the second exact ID", async () => {
   const kinoCalls = [];
   let tmdbCalls = 0;
   const result = await resolveTrailer({
@@ -32,7 +32,7 @@ test("KinoCheck retries with a second exact ID before TMDB fallback", async () =
     { imdbId: "tt1234567", tmdbId: "603" },
     { imdbId: null, tmdbId: "603" }
   ]);
-  assert.equal(tmdbCalls, 0);
+  assert.equal(tmdbCalls, 1);
 });
 
 test("identifier enrichment feeds newly discovered IMDb ID to the primary provider", async () => {
