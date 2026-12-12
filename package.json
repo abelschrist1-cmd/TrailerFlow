@@ -1,8 +1,8 @@
 {
-  "name": "trailer-plus",
-  "version": "2.1.0",
+  "name": "trailerplus",
+  "version": "5.0.0",
   "private": false,
-  "description": "Quality-first trailer discovery with resilient IMDb, TMDB, anime-only Tenrai and KinoCheck fallback",
+  "description": "TrailerPlus precision trailer search and identity engine for Nuvio and AIOMetadata",
   "type": "module",
   "engines": {
     "node": ">=20.3"
