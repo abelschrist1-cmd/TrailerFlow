@@ -81,7 +81,7 @@ async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch, externalSig
 
 async function toStreams(videos, inspectYoutube, signal) {
   const ranked = rankVideos(videos);
-  const checks = await Promise.all(ranked.slice(0, 8).map(async video => {
+  const checks = await Promise.all(ranked.slice(0, 3).map(async video => {
     try { return [video.key, await inspectYoutube(video.key, { signal })]; }
     catch { return [video.key, null]; }
   }));

@@ -283,7 +283,7 @@ export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = 
     // hide a valid later trailer for the same title.
     const sourceVideos = result.videos || (result.video ? [result.video] : []);
     const resolved = [];
-    for (const candidate of sourceVideos.slice(0, 5)) {
+    for (const candidate of sourceVideos.slice(0, 3)) {
       if (candidate.encodings?.length) {
         resolved.push(candidate);
         continue;
@@ -375,7 +375,7 @@ export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = 
         let ttl = selected ? cacheLifetimeForUrl(selected.url, now(), 1800) : 0;
         return { video, selected, ttl };
       };
-      let evaluated = await Promise.all(candidates.slice(0, 5).map(evaluate));
+      let evaluated = await Promise.all(candidates.slice(0, 3).map(evaluate));
 
       // If the GraphQL candidates did not produce any usable HD rendition,
       // re-check the public title page once; it can expose a different video set.
@@ -385,7 +385,7 @@ export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = 
           usedTitlePage = true;
           if (pageResult.status === "found") {
             const pageCandidates = pageResult.videos || (pageResult.video ? [pageResult.video] : []);
-            const pageEvaluated = await Promise.all(pageCandidates.slice(0, 5).map(evaluate));
+            const pageEvaluated = await Promise.all(pageCandidates.slice(0, 3).map(evaluate));
             evaluated = [...evaluated, ...pageEvaluated];
           }
         } catch {

@@ -174,3 +174,23 @@ test("episode video absence falls back to season trailers and then series traile
   assert.ok(calls.findIndex(url => url.includes("/episode/7/videos")) <
     calls.findIndex(url => url.includes("/season/2/videos")));
 });
+
+
+test("TMDB bounds YouTube preflight to the top three candidates under load", async () => {
+  const inspected = [];
+  const fetchImpl = async () => ({ ok: true, json: async () => ({ results: [
+    { site: "YouTube", key: "abcdefghijk", type: "Trailer", name: "4K Official Trailer" },
+    { site: "YouTube", key: "lmnopqrstuv", type: "Trailer", name: "1080p Official Trailer" },
+    { site: "YouTube", key: "mnopqrstuvw", type: "Trailer", name: "720p Official Trailer" },
+    { site: "YouTube", key: "opqrstuvwxy", type: "Trailer", name: "Official Trailer" },
+    { site: "YouTube", key: "pqrstuvwxyz", type: "Trailer", name: "Official Teaser" }
+  ] }) });
+  const provider = createTmdbProvider({
+    apiKey: "test-key",
+    fetchImpl,
+    inspectYoutube: async id => { inspected.push(id); return null; }
+  });
+  const result = await provider.resolve({ tmdbId: "603", type: "movie" });
+  assert.equal(inspected.length, 3);
+  assert.equal(result.length, 5, "uninspected valid candidates remain eligible as unknown-resolution fallbacks");
+});
