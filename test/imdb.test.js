@@ -12,6 +12,11 @@ import {
   createImdbProvider
 } from "../src/providers/imdb.js";
 
+const isImdbGraphqlRequest = value => {
+  try { return new URL(String(value)).hostname === "api.graphql.imdb.com"; }
+  catch { return false; }
+};
+
 const enc = (definition, ext = "mp4", mime = "MP4") => ({
   url: "https://imdb-video.media-imdb.com/vi123456789/" + definition + "." + ext,
   videoMimeType: mime,
@@ -131,14 +136,14 @@ test("IMDb refusal triggers backoff and immediately yields to TMDB without HTML 
   const calls = [];
   const fetchImpl = async (url) => {
     calls.push(String(url));
-    if (String(url).includes("graphql.imdb.com")) return {ok:false,status:403};
+    if (isImdbGraphqlRequest(url)) return {ok:false,status:403};
     throw new Error("IMDb HTML should not be requested after refusal");
   };
   const provider = createImdbProvider({fetchImpl});
   assert.deepEqual(await provider.resolve({imdbId:"tt1234567"}), []);
   assert.deepEqual(await provider.resolve({imdbId:"tt1234568"}), []);
   assert.equal(calls.length,1);
-  assert.ok(calls[0].includes("graphql.imdb.com"));
+  assert.ok(isImdbGraphqlRequest(calls[0]));
 });
 test("IMDb video-page fallback is used when the title page exposes only a video id", async () => {
   const titleHtml = '<script id="__NEXT_DATA__">' + JSON.stringify({
@@ -149,7 +154,7 @@ test("IMDb video-page fallback is used when the title page exposes only a video 
   }) + '</script>';
   const fetchImpl = async (url) => {
     const value = String(url);
-    if (value.includes("graphql.imdb.com")) return {ok:true,status:200,json:async()=>({data:{title:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[]}}]}}}})};
+    if (isImdbGraphqlRequest(value)) return {ok:true,status:200,json:async()=>({data:{title:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[]}}]}}}})};
     if (value.includes("/title/tt1234567/")) return {ok:true,status:200,text:async()=>titleHtml};
     if (value.includes("/video/vi123456789/")) return {ok:true,status:200,text:async()=>videoHtml};
     throw new Error("unexpected request: " + value);
@@ -171,7 +176,7 @@ test("two transient API failures pause API calls while title-page fallback stays
   let apiCalls = 0;
   let pageCalls = 0;
   const fetchImpl = async (url) => {
-    if (String(url).includes("graphql.imdb.com")) {
+    if (isImdbGraphqlRequest(url)) {
       apiCalls += 1;
       return {ok:false,status:500};
     }
@@ -207,7 +212,7 @@ test("IMDb retries title-page lookup when GraphQL playback URLs cannot be resolv
   }) + '</script>';
   const fetchImpl = async (url) => {
     const value = String(url);
-    if (value.includes("graphql.imdb.com")) return {ok:true,status:200,json:async()=>({
+    if (isImdbGraphqlRequest(value)) return {ok:true,status:200,json:async()=>({
       data:{title:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[{
         url:"https://cdn.example/master.m3u8",videoMimeType:"M3U8",videoDefinition:"DEF_AUTO"
       }]}}]}}}
@@ -242,7 +247,7 @@ test("IMDb 720p-only playback is accepted as verified HD", async () => {
     id:"vi123456789",playbackURLs:[enc("DEF_720p")]
   }}]}}}};
   const fetchImpl = async url => {
-    if (String(url).includes("graphql.imdb.com")) return {ok:true,status:200,json:async()=>payload};
+    if (isImdbGraphqlRequest(url)) return {ok:true,status:200,json:async()=>payload};
     if (String(url).includes("/title/tt1234567/")) return {ok:true,status:200,text:async()=>"<html>no additional videos</html>"};
     throw new Error("unexpected request");
   };
@@ -262,7 +267,7 @@ test("IMDb provider returns multiple candidates ordered by verified resolution",
     ] } } }
   };
   const fetchImpl = async (url) => {
-    if (String(url).includes("graphql.imdb.com")) {
+    if (isImdbGraphqlRequest(url)) {
       return { ok: true, status: 200, json: async () => payload };
     }
     throw new Error("unexpected network request");
@@ -364,7 +369,7 @@ test("IMDb keeps a valid playback URL when its resolution metadata is unknown", 
   }}] } } } };
   const provider = createImdbProvider({
     fetchImpl: async url => {
-      if (String(url).includes("graphql.imdb.com")) return { ok: true, status: 200, json: async () => payload };
+      if (isImdbGraphqlRequest(url)) return { ok: true, status: 200, json: async () => payload };
       throw new Error("unexpected IMDb request");
     }
   });
@@ -381,4 +386,43 @@ test("IMDb accepts verified 720p HD but rejects confirmed SD", async () => {
   assert.equal(hd.height,720);
   const sd = await selectPlayback({ id: "vi123456790", encodings: [enc("DEF_SD")] }, async () => { throw new Error("no HLS"); });
   assert.equal(sd,null);
+});
+
+
+test("IMDb title-page fallback skips a broken first video page and finds the next usable trailer", async () => {
+  const titleHtml = '<script id="__NEXT_DATA__">' + JSON.stringify({
+    props: { pageProps: { aboveTheFoldData: { primaryVideos: { edges: [
+      { node: { id: "vi123456789", playbackURLs: [] } },
+      { node: { id: "vi123456790", playbackURLs: [] } }
+    ] } } } }
+  }) + '</script>';
+  const goodVideoHtml = '<script id="__NEXT_DATA__">' + JSON.stringify({
+    props: { pageProps: { videoPlaybackData: { video: {
+      id: "vi123456790", playbackURLs: [enc("DEF_1080p")]
+    } } } }
+  }) + '</script>';
+  const calls = [];
+  const fetchImpl = async url => {
+    const value = String(url);
+    calls.push(value);
+    if (isImdbGraphqlRequest(value)) return {
+      ok: true, status: 200,
+      json: async () => ({ data: { title: { primaryVideos: { edges: [
+        { node: { id: "vi123456789", playbackURLs: [] } }
+      ] } } } })
+    };
+    if (value.includes("/title/tt1234567/")) return {
+      ok: true, status: 200, text: async () => titleHtml
+    };
+    if (value.includes("/video/vi123456789/")) return { ok: false, status: 404 };
+    if (value.includes("/video/vi123456790/")) return {
+      ok: true, status: 200, text: async () => goodVideoHtml
+    };
+    throw new Error("unexpected URL " + value);
+  };
+  const provider = createImdbProvider({ fetchImpl });
+  const result = await provider.resolve({ imdbId: "tt1234567" });
+  assert.equal(result[0].source, "IMDb");
+  assert.match(result[0].url, /1080p\.mp4$/);
+  assert.ok(calls.some(url => url.includes("/video/vi123456790/")));
 });
