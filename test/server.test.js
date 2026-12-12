@@ -391,7 +391,7 @@ test("provider diagnostics mark unverified YouTube resolution as unknown", async
     kinoCheckProvider: { resolve: async () => [] },
     tmdbProvider
   }, async base => {
-    await fetch(base + "/stream/movie/603.json");
+    await fetch(base + "/stream/movie/tmdb:603.json");
     const diagnostics = await (await fetch(base + "/api/diagnostics")).json();
     assert.equal(diagnostics.recentResolutions[0].provider, "TMDB");
     assert.equal(diagnostics.recentResolutions[0].qualityInspection.status, "unknown");
