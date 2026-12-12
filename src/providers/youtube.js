@@ -44,7 +44,7 @@ export function createYoutubeVerifier({
 } = {}) {
   const cache = new Map();
   const normalizedRegionCode = /^[A-Za-z]{2}$/.test(String(regionCode)) ? String(regionCode).toUpperCase() : "RO";
-  const stats = { requests: 0, upstreamRequests: 0, cacheHits: 0, invalidIds: 0, regionCode: normalizedRegionCode };
+  const stats = { requests: 0, upstreamRequests: 0, cacheHits: 0, invalidIds: 0, globalChecks: 0, localFallbackChecks: 0, regionCode: normalizedRegionCode };
 
   function readCache(videoId) {
     const entry = cache.get(videoId);
@@ -78,35 +78,52 @@ export function createYoutubeVerifier({
 
     const timeoutSignal = AbortSignal.timeout(timeoutMs);
     const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
-    stats.upstreamRequests++;
-    const response = await fetchImpl(PLAYER_ENDPOINT, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "origin": "https://www.youtube.com",
-        "user-agent": "Mozilla/5.0"
-      },
-      body: JSON.stringify({
-        videoId,
-        context: {
-          client: {
-            clientName: "WEB",
-            clientVersion: CLIENT_VERSION,
-            hl: "en",
-            gl: normalizedRegionCode
-          }
+    async function inspectInRegion(localRegion) {
+      stats.upstreamRequests++;
+      if (localRegion) stats.localFallbackChecks++;
+      else stats.globalChecks++;
+      const client = {
+        clientName: "WEB",
+        clientVersion: CLIENT_VERSION,
+        hl: "en"
+      };
+      // Omitting gl performs the default/global availability check.
+      if (localRegion) client.gl = normalizedRegionCode;
+      const response = await fetchImpl(PLAYER_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "origin": "https://www.youtube.com",
+          "user-agent": "Mozilla/5.0"
+        },
+        body: JSON.stringify({ videoId, context: { client } }),
+        signal
+      });
+      if (!response.ok) throw new Error("YouTube player verification responded " + response.status);
+      return inspectPlayerResponse(await response.json());
+    }
+
+    let result = await inspectInRegion(false);
+    // If the default/global check is inconclusive or geo-blocked, retry in
+    // the configured local playback region before rejecting the candidate.
+    if (result.available !== true && !signal.aborted) {
+      try {
+        const localResult = await inspectInRegion(true);
+        if (localResult.available === true || result.reason === "GEO_RESTRICTED" || result.reason === "AGE_CHECK_REQUIRED") {
+          result = { ...localResult, checkedRegion: normalizedRegionCode, fallbackFrom: "global" };
+        } else {
+          result = { ...result, localFallback: localResult };
         }
-      }),
-      signal
-    });
-    if (!response.ok) throw new Error("YouTube player verification responded " + response.status);
-    const payload = await response.json();
-    const result = inspectPlayerResponse(payload);
+      } catch (error) {
+        if (result.available === false) result = { ...result, localFallbackError: String(error?.message || error).slice(0, 120) };
+      }
+    }
     if (!signal.aborted) writeCache(videoId, result);
     return result;
   }
 
   verifyYoutube.getStats = () => ({ ...stats, cachedEntries: cache.size });
   verifyYoutube.regionCode = normalizedRegionCode;
+  verifyYoutube.availabilityStrategy = "global-first-local-fallback";
   return verifyYoutube;
 }
