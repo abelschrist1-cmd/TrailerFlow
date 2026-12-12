@@ -250,6 +250,11 @@ export async function selectPlayback(video, fetchImpl, externalSignal) {
 
 export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = Date.now } = {}) {
   const backoff = createBackoff(now);
+  // IMDb trailer data is title-level, so reuse verified results across
+  // separate season/episode requests for the same IMDb title.
+  const resultCache = new Map();
+  let cacheHits = 0;
+  const maxCacheEntries = 500;
 
   async function lookupApi(imdbId, signal) {
     const payload = await requestJson(fetchImpl, ENDPOINT, {
@@ -283,8 +288,23 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
   return {
     name: "IMDb",
     timeoutMs: Math.min(timeoutMs + 400, 3000),
+    getStats() {
+      return { cachedTitles: resultCache.size, cacheHits };
+    },
     async resolve({ imdbId, signal }) {
-      if (!/^tt\d+$/.test(imdbId)) return [];
+      if (!/^tt\\d+$/.test(imdbId)) return [];
+      const cached = resultCache.get(imdbId);
+      if (cached && cached.expiresAt > now()) {
+        resultCache.delete(imdbId);
+        resultCache.set(imdbId, cached);
+        cacheHits++;
+        const remainingSeconds = Math.max(0, Math.floor((cached.expiresAt - now()) / 1000));
+        return cached.results.map(item => ({
+          ...item,
+          cacheTtlSeconds: Math.min(Number(item.cacheTtlSeconds) || remainingSeconds, remainingSeconds)
+        }));
+      }
+      if (cached) resultCache.delete(imdbId);
       let result = { status: "pending" };
 
       // Query IMDb once for several primary videos instead of assuming its first
@@ -356,7 +376,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
         String(a.video.id).localeCompare(String(b.video.id))
       ).slice(0, 4);
 
-      return ranked.map(({ selected, ttl }) => {
+      const output = ranked.map(({ selected, ttl }) => {
         const height = selected.height || 0;
         const label = height >= 2160 ? "4K" : height >= 1440 ? "1440p" : height >= 1080 ? "1080p" : "SD";
         return {
@@ -371,6 +391,21 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
           fallback: false
         };
       });
+
+      // Never retain a signed playback URL beyond its computed safe lifetime.
+      const ttlSeconds = output.length
+        ? Math.min(...output.map(item => Number(item.cacheTtlSeconds) || 0))
+        : 0;
+      if (ttlSeconds >= 60) {
+        resultCache.set(imdbId, {
+          results: output.map(item => ({ ...item })),
+          expiresAt: now() + ttlSeconds * 1000
+        });
+        while (resultCache.size > maxCacheEntries) {
+          resultCache.delete(resultCache.keys().next().value);
+        }
+      }
+      return output;
     }
   };
 }
