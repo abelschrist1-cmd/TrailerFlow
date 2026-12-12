@@ -100,6 +100,21 @@ export function createTrailerFlowServer({
         }
       }
 
+      if (url.pathname === "/logo.svg") {
+        try {
+          const svg = await readFile(join(here, "../public/logo.svg"), "utf8");
+          res.writeHead(200, {
+            "content-type": "image/svg+xml; charset=utf-8",
+            "cache-control": "public, max-age=86400",
+            "x-content-type-options": "nosniff"
+          });
+          return res.end(svg);
+        } catch {
+          res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+          return res.end("Logo not found.");
+        }
+      }
+
       if (url.pathname === "/manifest.json") return sendJson(res, appManifest, 0, 200, "no-store");
 
       if (url.pathname === "/api/status") return sendJson(res, {
