@@ -268,7 +268,7 @@ test("Kitsu TMDB crosswalk prefers the matching media type when both mappings ex
     }
   });
   const result = await resolver.resolve({
-    imdbId: null, tmdbId: "1399", tvdbId: null, kitsuId: null,
+    imdbId: null, tmdbId: null, tvdbId: null, kitsuId: "500",
     malId: null, anilistId: null, anidbId: null
   }, "series");
   assert.equal(result.tmdbId, "1399");
