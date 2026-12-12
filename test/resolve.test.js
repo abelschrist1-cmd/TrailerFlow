@@ -111,15 +111,14 @@ test("IMDb gets its attempt before identity enrichment on AIOMetadata IMDb-ID re
   assert.deepEqual(calls, ["IMDb", "IDs"]);
 });
 
-test("non-anime titles never call Tenrai, and no KinoCheck provider is consulted", async () => {
+test("non-anime titles never call Tenrai", async () => {
   const calls = [];
   await resolveTrailer({
     parsed: ids(), type: "movie",
     imdbProvider: { resolve: async () => { calls.push("IMDb"); return []; } },
     identifierResolver: { resolve: async value => value },
     tmdbProvider: { resolve: async () => { calls.push("TMDB"); return []; } },
-    tenraiProvider: { resolve: async () => { calls.push("Tenrai"); return []; } },
-    kinoCheckProvider: { resolve: async () => { calls.push("KinoCheck"); return []; } }
+    tenraiProvider: { resolve: async () => { calls.push("Tenrai"); return []; } }
   });
   assert.deepEqual(calls, ["IMDb", "TMDB"]);
 });
