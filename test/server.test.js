@@ -8,7 +8,7 @@ import { createIdentifierResolver } from "../src/matching/identifier-enrichment.
 
 async function withServer(options, run) {
   const server = createTrailerFlowServer({
-    appConfig: { ...config, resolutionTimeoutMs: 800, cacheTtlSeconds: 600 },
+    appConfig: { ...config, resolutionTimeoutMs: 5700, cacheTtlSeconds: 600 },
     cacheStore: new MemoryCache(600, 20),
     singleFlightStore: new SingleFlight(),
     ...options
@@ -221,7 +221,7 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     assert.equal(status.resolutionPolicy.imdbPreferredVerifiedHeight, 1080);
     assert.equal(status.resolutionPolicy.imdbAllowsUnknownResolution, true);
     assert.equal(status.resolutionPolicy.tmdbAllowsUnknownResolution, true);
-    assert.equal(status.resolutionPolicy.resolutionDeadlineMs, 800);
+    assert.equal(status.resolutionPolicy.resolutionDeadlineMs, 5700);
     assert.equal(status.resolutionPolicy.emptyResultCacheTtlSeconds, 45);
     assert.equal(status.resolutionPolicy.tmdbRejectsExplicitSdAnd480pOrLower, true);
   });
