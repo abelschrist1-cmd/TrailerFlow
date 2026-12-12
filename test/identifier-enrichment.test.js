@@ -232,9 +232,15 @@ test("AniList IDs resolve their exact MAL crosswalk through the official GraphQL
   let request;
   const resolver = createIdentifierResolver({
     fetchImpl: async (url, init) => {
-      assert.equal(String(url), "https://graphql.anilist.co");
-      request = JSON.parse(init.body);
-      return { ok: true, json: async () => ({ data: { Media: { id: 16498, idMal: 16498 } } }) };
+      const parsed = new URL(url);
+      if (parsed.hostname === "graphql.anilist.co") {
+        request = JSON.parse(init.body);
+        return { ok: true, json: async () => ({ data: { Media: { id: 16498, idMal: 16498 } } }) };
+      }
+      if (parsed.hostname === "kitsu.io" && parsed.pathname === "/api/edge/mappings") {
+        return { ok: true, json: async () => ({ data: [], included: [] }) };
+      }
+      throw new Error("Unexpected request " + parsed.href);
     }
   });
   const result = await resolver.resolve({
