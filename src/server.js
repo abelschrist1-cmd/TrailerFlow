@@ -30,13 +30,13 @@ const defaultTmdbProvider = createTmdbProvider({
   inspectYoutube: defaultYoutubeInspector
 });
 
-function sendJson(res, data, maxAge = 300, status = 200) {
+function sendJson(res, data, maxAge = 300, status = 200, cacheControl = null) {
   if (res.destroyed || res.writableEnded) return;
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "access-control-allow-origin": "*",
     "access-control-allow-methods": "GET, OPTIONS",
-    "cache-control": "public, max-age=" + Math.max(0, Math.floor(maxAge)),
+    "cache-control": cacheControl || ("public, max-age=" + Math.max(0, Math.floor(maxAge)),
     "x-content-type-options": "nosniff"
   });
   res.end(JSON.stringify(data));
@@ -88,7 +88,7 @@ export function createTrailerFlowServer({
         }
       }
 
-      if (url.pathname === "/manifest.json") return sendJson(res, appManifest, 3600);
+      if (url.pathname === "/manifest.json") return sendJson(res, appManifest, 0, 200, "no-store");
 
       if (url.pathname === "/api/status") return sendJson(res, {
         ok: true,
