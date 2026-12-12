@@ -89,7 +89,10 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     assert.equal(status.version, "1.0.0");
     assert.equal(status.providers.kinoCheck, true);
     assert.equal(status.resolutionPolicy.fallback, "KinoCheck → TMDB");
-    assert.deepEqual(status.resolutionPolicy.providerOrder, ["IMDb", "KinoCheck", "TMDB"]);
+    assert.deepEqual(status.resolutionPolicy.providerOrder, ["Tenrai (confirmed anime only)", "IMDb", "KinoCheck", "TMDB"]);
+    assert.equal(status.providers.tenraiAnimeTrailers, true);
+    assert.equal(status.resolutionPolicy.tenraiAnimeRejectsConfirmedHeightAtOrBelow, 480);
+    assert.equal(status.resolutionPolicy.tenraiAnimeAllowsUnknownResolution, true);
     assert.equal(status.resolutionPolicy.maxStreamsPerRequest, 1);
     assert.equal(status.resolutionPolicy.mixesProviders, false);
     assert.equal(typeof status.providerHealth.kinoCheck.cooldownActive, "boolean");
