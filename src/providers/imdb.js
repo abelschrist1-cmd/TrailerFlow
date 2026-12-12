@@ -348,7 +348,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
         const height = selected.height || 0;
         const label = height >= 2160 ? "4K" : height >= 1440 ? "1440p" : height >= 1080 ? "1080p" : "SD";
         return {
-          name: "TrailerFlow · IMDb",
+          name: "Trailer+ · IMDb",
           title: `IMDb · ${label}`,
           url: selected.url,
           source: "IMDb",
