@@ -4,6 +4,7 @@ import { createTrailerFlowServer } from "../src/server.js";
 import { MemoryCache } from "../src/cache/memory-cache.js";
 import { SingleFlight } from "../src/cache/single-flight.js";
 import { config } from "../src/config.js";
+import { createIdentifierResolver } from "../src/matching/identifier-enrichment.js";
 
 async function withServer(options, run) {
   const server = createTrailerFlowServer({
@@ -396,4 +397,85 @@ test("provider diagnostics mark unverified YouTube resolution as unknown", async
     assert.equal(diagnostics.recentResolutions[0].provider, "TMDB");
     assert.equal(diagnostics.recentResolutions[0].qualityInspection.status, "unknown");
   });
+});
+
+
+test("AIOMetadata IMDb-only Apothecary Diaries request reaches Tenrai through TMDB and Kitsu", async () => {
+  const calls = [];
+  const identifierResolver = createIdentifierResolver({
+    tmdbApiKey: "test-key",
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      calls.push(parsed.href);
+      if (parsed.hostname === "kitsu.io" && parsed.pathname === "/api/edge/mappings") {
+        const site = parsed.searchParams.get("filter[externalSite]");
+        if (site === "imdb") return { ok: true, json: async () => ({ data: [], included: [] }) };
+        assert.equal(site, "themoviedb/tv");
+        assert.equal(parsed.searchParams.get("filter[externalId]"), "220542");
+        return { ok: true, json: async () => ({
+          data: [{
+            id: "apothecary-tmdb-map",
+            type: "mappings",
+            attributes: { externalSite: "themoviedb/tv", externalId: "220542" },
+            relationships: { item: { data: { id: "47083", type: "anime" } } }
+          }],
+          included: [{ id: "47083", type: "anime" }]
+        }) };
+      }
+      if (parsed.hostname === "api.themoviedb.org" && parsed.pathname === "/3/find/tt26743760") {
+        assert.equal(parsed.searchParams.get("external_source"), "imdb_id");
+        return { ok: true, json: async () => ({ tv_results: [{ id: 220542 }] }) };
+      }
+      if (parsed.hostname === "kitsu.io" && parsed.pathname === "/api/edge/anime/47083") {
+        return { ok: true, json: async () => ({
+          data: { id: "47083", type: "anime" },
+          included: [
+            { id: "mal", type: "mappings", attributes: { externalSite: "myanimelist/anime", externalId: "54492" } },
+            { id: "anilist", type: "mappings", attributes: { externalSite: "anilist/anime", externalId: "161645" } }
+          ]
+        }) };
+      }
+      if (parsed.hostname === "api.themoviedb.org" && parsed.pathname === "/3/tv/220542/external_ids") {
+        return { ok: true, json: async () => ({ imdb_id: "tt26743760", tvdb_id: 900001 }) };
+      }
+      throw new Error("Unexpected identity request: " + parsed.href);
+    }
+  });
+  let tenraiId = null;
+  let imdbCalls = 0;
+  const tenraiProvider = {
+    timeoutMs: 100,
+    resolve: async ({ malId, type }) => {
+      tenraiId = malId;
+      assert.equal(type, "series");
+      return [{
+        source: "Tenrai",
+        name: "Trailer+ · Tenrai",
+        title: "Tenrai · The Apothecary Diaries Official Trailer · 1080p verified",
+        ytId: "abcdefghijk",
+        cacheTtlSeconds: 1800
+      }];
+    }
+  };
+  await withServer({
+    identifierResolver,
+    tenraiProvider,
+    imdbProvider: { timeoutMs: 100, resolve: async () => { imdbCalls++; return []; } },
+    kinoCheckProvider: { resolve: async () => [] },
+    tmdbProvider: { resolve: async () => [] }
+  }, async base => {
+    const response = await fetch(base + "/stream/series/tt26743760.json");
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      streams: [{
+        name: "Trailer+ · Tenrai",
+        title: "Tenrai · The Apothecary Diaries Official Trailer · 1080p verified",
+        ytId: "abcdefghijk"
+      }]
+    });
+  });
+  assert.equal(tenraiId, "54492");
+  assert.equal(imdbCalls, 0);
+  assert.ok(calls.some(url => url.includes("/3/find/tt26743760")));
+  assert.ok(calls.some(url => url.includes("filter%5BexternalSite%5D=themoviedb%2Ftv")));
 });
