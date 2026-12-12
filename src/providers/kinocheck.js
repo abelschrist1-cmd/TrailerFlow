@@ -81,7 +81,7 @@ function collectCandidates(payload, type, requestedImdbId, requestedTmdbId) {
     videoCount: Array.isArray(payload?.videos) ? payload.videos.length : 0
   };
 }
-async function fetchJson(url, { fetchImpl, timeoutMs, signal, apiKey }) {
+async function fetchJson(url, { fetchImpl, timeoutMs, signal, apiKey, allowArray = false }) {
   const timeoutSignal = AbortSignal.timeout(timeoutMs);
   const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
   const headers = { accept: "application/json" };
@@ -97,7 +97,7 @@ async function fetchJson(url, { fetchImpl, timeoutMs, signal, apiKey }) {
     throw error;
   }
   const payload = await response.json();
-  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+  if (!payload || typeof payload !== "object" || (Array.isArray(payload) && !allowArray)) {
     throw new Error("KinoCheck returned an invalid response");
   }
   return payload;
@@ -122,6 +122,7 @@ export function createKinoCheckProvider({
     nullTrailerResponses: 0,
     missingTrailerFields: 0,
     emptyVideoResponses: 0,
+    trailerEndpointFallbacks: 0,
     candidateRejections: Object.fromEntries(REJECTION_REASONS.map(reason => [reason, 0])),
     lastOutcome: "not_run"
   };
@@ -168,15 +169,13 @@ export function createKinoCheckProvider({
       if (cooldownUntil > now()) { diagnostics.cooldownSkips++; outcome("cooldown"); return []; }
       const endpoint = type === "movie" ? "movies" : "shows";
       const params = new URLSearchParams();
-      let requestedTmdbId = null;
-      let requestedImdbId = null;
+      let requestedTmdbId = NUMERIC_ID.test(String(tmdbId || "")) ? String(tmdbId) : null;
+      let requestedImdbId = IMDB_ID.test(String(imdbId || "")) ? String(imdbId) : null;
 
-      // KinoCheck requires exactly one external identifier per lookup.
-      if (IMDB_ID.test(String(imdbId || ""))) {
-        requestedImdbId = String(imdbId);
+      // Query KinoCheck with one ID, but retain all known IDs for strict cross-checking.
+      if (requestedImdbId) {
         params.set("imdb_id", requestedImdbId);
-      } else if (NUMERIC_ID.test(String(tmdbId || ""))) {
-        requestedTmdbId = String(tmdbId);
+      } else if (requestedTmdbId) {
         params.set("tmdb_id", requestedTmdbId);
       } else if (tvdbId && NUMERIC_ID.test(String(tvdbId))) {
         requestedTmdbId = await mapTvdbToTmdb(tvdbId, type, signal, requestBudgetMs);
@@ -208,7 +207,54 @@ export function createKinoCheckProvider({
       const echoedTmdb = returnedId(payload, "tmdb_id");
       if ((requestedImdbId && echoedImdb && echoedImdb !== requestedImdbId) || (requestedTmdbId && echoedTmdb && echoedTmdb !== requestedTmdbId)) { diagnostics.echoedIdMismatches++; outcome("echoed_id_mismatch"); return []; }
 
-      const collected = collectCandidates(payload, type, requestedImdbId, requestedTmdbId);
+      let collected = collectCandidates(payload, type, requestedImdbId, requestedTmdbId);
+
+      // If the entity endpoint has no usable videos, retry the same exact ID
+      // against KinoCheck's dedicated /trailers catalog endpoint.
+      if (!collected.entries.length) {
+        const trailerParams = new URLSearchParams();
+        if (requestedImdbId) trailerParams.set("imdb_id", requestedImdbId);
+        else if (requestedTmdbId) trailerParams.set("tmdb_id", requestedTmdbId);
+        trailerParams.set("language", "en");
+        trailerParams.set("limit", "100");
+        diagnostics.trailerEndpointFallbacks++;
+        try {
+          const trailerPayload = await fetchJson(
+            "https://api.kinocheck.com/trailers?" + trailerParams.toString(),
+            {
+              fetchImpl,
+              timeoutMs: Math.min(budget, requestBudgetMs || budget),
+              signal,
+              apiKey: kinoKey,
+              allowArray: true
+            }
+          );
+          const rawVideos = Array.isArray(trailerPayload) ? trailerPayload :
+            Array.isArray(trailerPayload?.videos) ? trailerPayload.videos :
+              Array.isArray(trailerPayload?.results) ? trailerPayload.results :
+                Array.isArray(trailerPayload?.data) ? trailerPayload.data : [];
+          const fallbackCollected = collectCandidates({
+            imdb_id: requestedImdbId,
+            tmdb_id: requestedTmdbId,
+            trailer: null,
+            videos: rawVideos.map(video => video?.attributes || video)
+          }, type, requestedImdbId, requestedTmdbId);
+          for (const entry of fallbackCollected.entries) {
+            if (!collected.entries.some(existing => existing.video.youtube_video_id === entry.video.youtube_video_id)) {
+              collected.entries.push(entry);
+            }
+          }
+          for (const [reason, count] of Object.entries(fallbackCollected.rejections)) {
+            collected.rejections[reason] += count;
+          }
+          collected.videoCount += fallbackCollected.videoCount;
+        } catch (error) {
+          if (error?.name !== "AbortError" && error?.name !== "TimeoutError") {
+            recordFailure(error);
+            diagnostics.upstreamErrors++;
+          }
+        }
+      }
       const candidates = collected.entries;
       if (collected.trailerIsNull) diagnostics.nullTrailerResponses++;
       if (collected.trailerMissing) diagnostics.missingTrailerFields++;
