@@ -16,13 +16,13 @@ test("KinoCheck uses its exact-ID trailers endpoint when the entity record has n
         }) };
       }
       if (parsed.pathname === "/trailers") {
-        return { ok: true, status: 200, json: async () => [{
+        return { ok: true, status: 200, json: async () => ({
           youtube_video_id: "abcdefghijk",
           title: "Official Trailer",
           categories: ["Trailer"],
           views: 10000,
           resource: { type: "movie", imdb_id: "tt1234567", tmdb_id: 603 }
-        }] };
+        }) };
       }
       throw new Error("Unexpected URL " + parsed.href);
     },
