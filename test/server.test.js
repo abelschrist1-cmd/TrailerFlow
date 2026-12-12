@@ -446,7 +446,6 @@ test("AIOMetadata IMDb-only Apothecary Diaries request reaches Tenrai through TM
     identifierResolver,
     tenraiProvider,
     imdbProvider: { timeoutMs: 100, resolve: async () => { imdbCalls++; return []; } },
-    kinoCheckProvider: { resolve: async () => [] },
     tmdbProvider: { resolve: async () => { tmdbCalls++; return []; } }
   }, async base => {
     const response = await fetch(base + "/stream/series/tt26743760.json");
