@@ -35,3 +35,42 @@ test("missing playability metadata is unknown rather than a false unavailable re
     { available: null, height: 0, reason: "missing-playability-status" }
   );
 });
+
+
+test("verifier caches completed player inspections and exposes cache diagnostics", async () => {
+  let calls = 0;
+  let clock = 1000;
+  const verify = createYoutubeVerifier({
+    now: () => clock,
+    cacheTtlMs: 5000,
+    fetchImpl: async () => {
+      calls++;
+      return { ok: true, json: async () => ({
+        playabilityStatus: { status: "OK" },
+        streamingData: { formats: [{ mimeType: "video/mp4", height: 1080 }] }
+      }) };
+    }
+  });
+  assert.deepEqual(await verify("abcdefghijk"), { available: true, height: 1080 });
+  assert.deepEqual(await verify("abcdefghijk"), { available: true, height: 1080 });
+  assert.equal(calls, 1);
+  assert.deepEqual(verify.getStats(), {
+    requests: 2, upstreamRequests: 1, cacheHits: 1, invalidIds: 0, cachedEntries: 1
+  });
+  clock += 5001;
+  await verify("abcdefghijk");
+  assert.equal(calls, 2);
+});
+
+test("verifier does not cache failed upstream requests", async () => {
+  let calls = 0;
+  const verify = createYoutubeVerifier({
+    fetchImpl: async () => {
+      calls++;
+      return { ok: false, status: 503 };
+    }
+  });
+  await assert.rejects(verify("abcdefghijk"), /503/);
+  await assert.rejects(verify("abcdefghijk"), /503/);
+  assert.equal(calls, 2);
+});
