@@ -166,3 +166,116 @@ test("AIOMetadata IMDb-only trailer request maps exactly through Kitsu to MAL", 
   assert.equal(result.anilistId, "20954");
   assert.ok(calls.some(url => url.searchParams.get("filter[externalSite]") === "imdb"));
 });
+
+
+test("IMDb-only AIO requests recover anime identity through TMDB TV then Kitsu mappings", async () => {
+  const benchmarks = [
+    { title: "The Apothecary Diaries", imdbId: "tt26743760", tmdbId: "220542", kitsuId: "47083", malId: "54492", anilistId: "161645" },
+    { title: "Attack on Titan", imdbId: "tt2560140", tmdbId: "1429", kitsuId: "7442", malId: "16498", anilistId: "16498" },
+    { title: "Bleach", imdbId: "tt0434665", tmdbId: "30984", kitsuId: "244", malId: "269", anilistId: "269" }
+  ];
+
+  for (const benchmark of benchmarks) {
+    const resolver = createIdentifierResolver({
+      tmdbApiKey: "test-key",
+      fetchImpl: async (url, init = {}) => {
+        const parsed = new URL(url);
+        if (parsed.hostname === "kitsu.io" && parsed.pathname === "/api/edge/mappings") {
+          const site = parsed.searchParams.get("filter[externalSite]");
+          const externalId = parsed.searchParams.get("filter[externalId]");
+          if (site === "imdb") return { ok: true, json: async () => ({ data: [], included: [] }) };
+          assert.equal(site, "themoviedb/tv");
+          assert.equal(externalId, benchmark.tmdbId);
+          return { ok: true, json: async () => ({
+            data: [{
+              id: "mapping-" + benchmark.kitsuId,
+              type: "mappings",
+              attributes: { externalSite: "themoviedb/tv", externalId: benchmark.tmdbId },
+              relationships: { item: { data: { id: benchmark.kitsuId, type: "anime" } } }
+            }],
+            included: [{ id: benchmark.kitsuId, type: "anime" }]
+          }) };
+        }
+        if (parsed.hostname === "api.themoviedb.org" && parsed.pathname === "/3/find/" + benchmark.imdbId) {
+          assert.equal(parsed.searchParams.get("external_source"), "imdb_id");
+          return { ok: true, json: async () => ({ tv_results: [{ id: Number(benchmark.tmdbId) }] }) };
+        }
+        if (parsed.hostname === "kitsu.io" && parsed.pathname === "/api/edge/anime/" + benchmark.kitsuId) {
+          return { ok: true, json: async () => ({
+            data: { id: benchmark.kitsuId, type: "anime" },
+            included: [
+              { id: "mal", type: "mappings", attributes: { externalSite: "myanimelist/anime", externalId: benchmark.malId } },
+              { id: "anilist", type: "mappings", attributes: { externalSite: "anilist/anime", externalId: benchmark.anilistId } }
+            ]
+          }) };
+        }
+        if (parsed.hostname === "api.themoviedb.org" && parsed.pathname === "/3/tv/" + benchmark.tmdbId + "/external_ids") {
+          return { ok: true, json: async () => ({ imdb_id: benchmark.imdbId, tvdb_id: 700000 + Number(benchmark.tmdbId) }) };
+        }
+        throw new Error("Unexpected request for " + benchmark.title + ": " + parsed.href + " " + init.method);
+      }
+    });
+
+    const resolved = await resolver.resolve({
+      imdbId: benchmark.imdbId, tmdbId: null, tvdbId: null, kitsuId: null,
+      malId: null, anilistId: null, anidbId: null
+    }, "series");
+
+    assert.equal(resolved.tmdbId, benchmark.tmdbId, benchmark.title + " TMDB identity");
+    assert.equal(resolved.kitsuId, benchmark.kitsuId, benchmark.title + " Kitsu identity");
+    assert.equal(resolved.malId, benchmark.malId, benchmark.title + " MAL identity");
+    assert.equal(resolved.anilistId, benchmark.anilistId, benchmark.title + " AniList identity");
+  }
+});
+
+test("AniList IDs resolve their exact MAL crosswalk through the official GraphQL API", async () => {
+  let request;
+  const resolver = createIdentifierResolver({
+    fetchImpl: async (url, init) => {
+      const parsed = new URL(url);
+      if (parsed.hostname === "graphql.anilist.co") {
+        request = JSON.parse(init.body);
+        return { ok: true, json: async () => ({ data: { Media: { id: 16498, idMal: 16498 } } }) };
+      }
+      if (parsed.hostname === "kitsu.io" && parsed.pathname === "/api/edge/mappings") {
+        return { ok: true, json: async () => ({ data: [], included: [] }) };
+      }
+      throw new Error("Unexpected request " + parsed.href);
+    }
+  });
+  const result = await resolver.resolve({
+    imdbId: null, tmdbId: null, tvdbId: null, kitsuId: null,
+    malId: null, anilistId: "16498", anidbId: null
+  }, "series");
+  assert.equal(request.variables.id, 16498);
+  assert.equal(result.anilistId, "16498");
+  assert.equal(result.malId, "16498");
+});
+
+
+test("Kitsu TMDB crosswalk prefers the matching media type when both mappings exist", async () => {
+  const resolver = createIdentifierResolver({
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      if (parsed.pathname === "/api/edge/mappings") return { ok: true, json: async () => ({
+        data: [{ id: "1", type: "mappings",
+          attributes: { externalSite: "themoviedb/tv", externalId: "1399" },
+          relationships: { item: { data: { id: "500", type: "anime" } } } }],
+        included: [{ id: "500", type: "anime" }]
+      }) };
+      if (parsed.pathname === "/api/edge/anime/500") return { ok: true, json: async () => ({
+        data: { id: "500", type: "anime" },
+        included: [
+          { id: "movie", type: "mappings", attributes: { externalSite: "themoviedb/movie", externalId: "603" } },
+          { id: "tv", type: "mappings", attributes: { externalSite: "themoviedb/tv", externalId: "1399" } }
+        ]
+      }) };
+      throw new Error("Unexpected request " + parsed.href);
+    }
+  });
+  const result = await resolver.resolve({
+    imdbId: null, tmdbId: null, tvdbId: null, kitsuId: "500",
+    malId: null, anilistId: null, anidbId: null
+  }, "series");
+  assert.equal(result.tmdbId, "1399");
+});

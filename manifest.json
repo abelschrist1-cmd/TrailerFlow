@@ -1,8 +1,8 @@
 {
   "id": "com.trailerflow.nuvio",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "name": "Trailer+",
-  "description": "Intelligent single-trailer playback with multi-ID anime mapping, exact-match KinoCheck discovery and strict low-resolution rejection.",
+  "description": "Anime-aware trailer resolution with exact cross-provider identity mapping, smarter provider routing and Nuvio-compatible single-trailer playback.",
   "types": [
     "movie",
     "series"
