@@ -85,7 +85,14 @@ test("CORS is limited to the public addon endpoints", async () => {
 });
 
 test("request throttling blocks bursts and ignores spoofed X-Forwarded-For", async () => {
-  const rateLimiter = new TokenBucketRateLimiter({ now: () => 1_000 });
+  const seen = new Set();
+  const rateLimiter = {
+    consume(key) {
+      if (seen.has(key)) return { allowed: false, retryAfterSeconds: 2 };
+      seen.add(key);
+      return { allowed: true, retryAfterSeconds: 0 };
+    }
+  };
   await withServer({ rateLimiter }, async base => {
     const first = await fetch(base + "/manifest.json", { headers: { "x-forwarded-for": "203.0.113.10" } });
     const second = await fetch(base + "/manifest.json", { headers: { "x-forwarded-for": "203.0.113.99" } });
