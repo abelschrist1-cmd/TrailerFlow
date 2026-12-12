@@ -98,7 +98,7 @@ export function createTenraiProvider({
       stats.responses++;
       const promo = Array.isArray(payload?.data?.promo) ? payload.data.promo : [];
       stats.promoEntries += promo.length;
-      const candidates = collectPromoTrailers(payload).slice(0, 12);
+      const candidates = collectPromoTrailers(payload).slice(0, 6);
       stats.validCandidates += candidates.length;
       if (!candidates.length) {
         stats.emptyResponses++;
