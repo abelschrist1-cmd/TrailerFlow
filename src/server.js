@@ -129,7 +129,7 @@ export function createTrailerFlowServer({
           cache: cacheStore.getStats(),
           inFlightResolutions: singleFlightStore.size
         },
-        integration: "aiometadata-stream-v1",
+        integration: "aiometadata-stream-v2",
         qualityPolicy: "imdb-verified-1080p-kinoCheck-hd-tmdb-flexible"
       }, 30);
 
