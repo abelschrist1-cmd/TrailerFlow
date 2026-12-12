@@ -83,3 +83,10 @@ footer{padding:42px 0 34px}
 .footer-links{flex-direction:row;justify-content:flex-end;align-items:center;gap:12px;min-width:0}
 .footer-links>span{color:#fff;font-size:12px;line-height:1}
 @media(max-width:520px){.foot{flex-direction:column;align-items:center;gap:12px}.footer-brand{align-items:center}.footer-brand small{text-align:center}.footer-links{flex-direction:row;gap:9px;font-size:10px}}
+
+
+/* Footer navigation: force one horizontal line on every viewport */
+footer .foot nav.footer-links{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;align-items:center!important;justify-content:center!important;gap:clamp(7px,2vw,14px)!important;min-width:0!important;width:auto!important}
+footer .foot nav.footer-links a{display:inline-block!important;white-space:nowrap!important}
+footer .foot nav.footer-links>span{display:inline-block!important;flex:0 0 auto!important;color:#fff!important}
+@media(max-width:520px){footer .foot{flex-direction:column!important;align-items:center!important}footer .foot nav.footer-links{flex-direction:row!important}}
