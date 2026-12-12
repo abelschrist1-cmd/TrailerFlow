@@ -63,3 +63,15 @@ footer{padding:42px 0 34px}
   .footer-brand>span{font-size:38px;letter-spacing:-1.9px}
   .footer-links{font-size:11px;gap:8px}
 }
+
+
+/* Keep the Trailer+ wordmark anchored at the lower left; stack links opposite it. */
+.foot{flex-direction:row;justify-content:space-between;align-items:flex-end;text-align:left;gap:24px}
+.footer-brand{align-items:flex-start;text-align:left}
+.footer-links{align-items:center;text-align:center;min-width:120px}
+@media(max-width:520px){
+  .foot{flex-direction:row;align-items:flex-end;justify-content:space-between;gap:14px}
+  .footer-brand>span{font-size:clamp(29px,8vw,38px)}
+  .footer-brand small{max-width:175px;text-align:left}
+  .footer-links{min-width:104px;font-size:10px;gap:7px}
+}
