@@ -8,7 +8,7 @@ import { createIdentifierResolver } from "../src/matching/identifier-enrichment.
 
 async function withServer(options, run) {
   const server = createTrailerFlowServer({
-    appConfig: { ...config, resolutionTimeoutMs: 800, cacheTtlSeconds: 600 },
+    appConfig: { ...config, resolutionTimeoutMs: 5700, cacheTtlSeconds: 600 },
     cacheStore: new MemoryCache(600, 20),
     singleFlightStore: new SingleFlight(),
     ...options
@@ -30,7 +30,7 @@ test("manifest advertises Nuvio stream resource and supported ID prefixes", asyn
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     const manifest = await response.json();
-    assert.equal(manifest.version, "5.4.0");
+    assert.equal(manifest.version, "5.4.1");
     assert.equal(manifest.id, "com.trailerflow.nuvio");
     assert.deepEqual(manifest.types, ["movie", "series"]);
     assert.ok(manifest.resources.some(resource =>
@@ -206,7 +206,7 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     const manifestResponse = await fetch(base + "/manifest.json", { cache: "no-store" });
     const manifest = await manifestResponse.json();
     assert.equal(status.version, manifest.version);
-    assert.equal(status.version, "5.4.0");
+    assert.equal(status.version, "5.4.1");
     assert.equal(status.resolutionPolicy.fallback, "Confirmed anime: Tenrai → TMDB; regular content: TMDB");
     assert.deepEqual(status.resolutionPolicy.providerOrder, ["IMDb", "Tenrai (confirmed anime only)", "TMDB"]);
     assert.equal(status.providers.tenraiAnimeTrailers, true);
@@ -221,7 +221,7 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     assert.equal(status.resolutionPolicy.imdbPreferredVerifiedHeight, 1080);
     assert.equal(status.resolutionPolicy.imdbAllowsUnknownResolution, true);
     assert.equal(status.resolutionPolicy.tmdbAllowsUnknownResolution, true);
-    assert.equal(status.resolutionPolicy.resolutionDeadlineMs, 800);
+    assert.equal(status.resolutionPolicy.resolutionDeadlineMs, 5700);
     assert.equal(status.resolutionPolicy.emptyResultCacheTtlSeconds, 45);
     assert.equal(status.resolutionPolicy.tmdbRejectsExplicitSdAnd480pOrLower, true);
   });

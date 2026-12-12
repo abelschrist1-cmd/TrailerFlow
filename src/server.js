@@ -278,7 +278,7 @@ export function createTrailerFlowServer({
           imdbAllowsUnknownResolution: true,
           imdbRejectsConfirmedBelowHd: true,
           resolutionDeadlineMs: appConfig.resolutionTimeoutMs,
-          providerBudgetsMs: { imdb: Math.floor(appConfig.resolutionTimeoutMs * 1600 / 5700), idEnrichment: Math.floor(appConfig.resolutionTimeoutMs * 900 / 5700), tmdb: Math.floor(appConfig.resolutionTimeoutMs * 2100 / 5700), tenrai: Math.floor(appConfig.resolutionTimeoutMs * 1000 / 5700) },
+          providerBudgetsMs: { imdb: Math.floor(appConfig.resolutionTimeoutMs * 2500 / 5700), idEnrichment: Math.floor(appConfig.resolutionTimeoutMs * 800 / 5700), tmdb: Math.floor(appConfig.resolutionTimeoutMs * 2300 / 5700), tenrai: Math.floor(appConfig.resolutionTimeoutMs * 900 / 5700), minimumTmdbFallback: Math.floor(appConfig.resolutionTimeoutMs * 1500 / 5700) },
           emptyResultCacheTtlSeconds: 45,
           tmdbRequiresVerifiedResolution: false,
           tmdbAllowsUnknownResolution: true,

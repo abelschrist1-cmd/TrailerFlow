@@ -113,3 +113,33 @@ test("invalid YouTube IDs and unsafe URLs do not become playable streams", async
   assert.equal(result.source, null);
   assert.deepEqual(result.streams, []);
 });
+
+test("regular titles receive the full IMDb and TMDB budget without reserving unused Tenrai time", async () => {
+  let imdbBudget = 0, tmdbBudget = 0, tenraiCalls = 0;
+  await resolveTrailer({
+    parsed: ids(), type: "movie",
+    imdbProvider: { resolve: async ({ timeoutMs }) => { imdbBudget = timeoutMs; return []; } },
+    identifierResolver: { resolve: async value => value },
+    tmdbProvider: { resolve: async ({ timeoutMs }) => { tmdbBudget = timeoutMs; return []; } },
+    tenraiProvider: { resolve: async () => { tenraiCalls++; return []; } },
+    deadlineMs: 5700
+  });
+  assert.equal(imdbBudget, 2500);
+  assert.equal(tmdbBudget, 2300);
+  assert.equal(tenraiCalls, 0);
+});
+
+test("confirmed anime reserves a bounded Tenrai attempt while preserving TMDB fallback time", async () => {
+  let imdbBudget = 0, tenraiBudget = 0, tmdbBudget = 0;
+  await resolveTrailer({
+    parsed: { ...ids(), malId: "16498" }, type: "series",
+    imdbProvider: { resolve: async ({ timeoutMs }) => { imdbBudget = timeoutMs; return []; } },
+    identifierResolver: { resolve: async value => value },
+    tenraiProvider: { resolve: async ({ timeoutMs }) => { tenraiBudget = timeoutMs; return []; } },
+    tmdbProvider: { resolve: async ({ timeoutMs }) => { tmdbBudget = timeoutMs; return []; } },
+    deadlineMs: 5700
+  });
+  assert.equal(imdbBudget, 2500);
+  assert.equal(tenraiBudget, 900);
+  assert.equal(tmdbBudget, 2300);
+});
