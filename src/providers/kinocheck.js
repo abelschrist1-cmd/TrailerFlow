@@ -233,7 +233,8 @@ export function createKinoCheckProvider({
           const rawVideos = Array.isArray(trailerPayload) ? trailerPayload :
             Array.isArray(trailerPayload?.videos) ? trailerPayload.videos :
               Array.isArray(trailerPayload?.results) ? trailerPayload.results :
-                Array.isArray(trailerPayload?.data) ? trailerPayload.data : [];
+                Array.isArray(trailerPayload?.data) ? trailerPayload.data :
+                  trailerPayload?.youtube_video_id ? [trailerPayload] : [];
           const fallbackCollected = collectCandidates({
             imdb_id: requestedImdbId,
             tmdb_id: requestedTmdbId,
