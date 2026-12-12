@@ -189,7 +189,7 @@ export function createTrailerFlowServer({
           return res.end(html);
         } catch {
           res.writeHead(503, { "content-type": "text/plain; charset=utf-8" });
-          return res.end("Trailer+ Control Center is unavailable.");
+          return res.end("TrailerPlus Control Center is unavailable.");
         }
       }
 
@@ -262,7 +262,7 @@ export function createTrailerFlowServer({
 
       if (url.pathname === "/api/diagnostics") return sendJson(res, {
         ok: true,
-        description: "Recent Trailer+ provider selections. Quality inspection describes the selected trailer only.",
+        description: "Recent TrailerPlus provider selections. Quality inspection describes the selected trailer only.",
         recentResolutions: recentResolutionDiagnostics
       }, 0, 200, "no-store");
 
@@ -288,7 +288,7 @@ export function createTrailerFlowServer({
           imdbAllowsUnknownResolution: true,
           imdbRejectsConfirmedBelowHd: true,
           resolutionDeadlineMs: appConfig.resolutionTimeoutMs,
-          providerBudgetsMs: { idEnrichment: 4500, imdb: 6500, tmdb: 5000, tenrai: 4000, kinoCheck: 6000 },
+          providerBudgetsMs: { idEnrichment: Math.floor(appConfig.resolutionTimeoutMs * 4500 / 26000), imdb: Math.floor(appConfig.resolutionTimeoutMs * 6500 / 26000), tmdb: Math.floor(appConfig.resolutionTimeoutMs * 5000 / 26000), tenrai: Math.floor(appConfig.resolutionTimeoutMs * 4000 / 26000), kinoCheck: Math.floor(appConfig.resolutionTimeoutMs * 6000 / 26000) },
           emptyResultCacheTtlSeconds: 45,
           tmdbRequiresVerifiedResolution: false,
           tmdbAllowsUnknownResolution: true,
@@ -311,7 +311,7 @@ export function createTrailerFlowServer({
           cache: cacheStore.getStats(),
           inFlightResolutions: singleFlightStore.size
         },
-        integration: "aiometadata-stream-v2",
+        integration: "aiometadata-trailer-projection-v1",\n        clientCompatibility: { stremioProtocol: true, nuvio: true, aiometadata: true, aiometadataDefaultTimeoutMs: 6000, responseShape: "{ streams: [] }", singleTrailer: true },
         qualityPolicy: "prefer-verified-hd; allow-unknown-resolution; reject-confirmed-sd; tenrai-confirmed-anime-only"
       }, 0, 200, "no-store");
 
@@ -394,6 +394,6 @@ if (invokedPath === import.meta.url) {
   server.maxHeadersCount = 50;
   server.maxRequestsPerSocket = 1000;
   server.listen(config.port, () => {
-    console.log("Trailer+ listening on http://localhost:" + config.port);
+    console.log("TrailerPlus listening on http://localhost:" + config.port);
   });
 }
