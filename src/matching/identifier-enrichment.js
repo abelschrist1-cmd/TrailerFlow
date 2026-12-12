@@ -47,10 +47,10 @@ export function createIdentifierResolver({
 
   function cacheGet(cacheKey) {
     const held = cache.get(cacheKey);
-    if (!held) return null;
+    if (!held) return undefined;
     if (held.expiresAt <= now()) {
       cache.delete(cacheKey);
-      return null;
+      return undefined;
     }
     cache.delete(cacheKey);
     cache.set(cacheKey, held);
@@ -120,11 +120,12 @@ export function createIdentifierResolver({
     const normalized = source + ":" + type + ":" + externalId;
     const cacheKey = "kitsu-crosswalk:" + normalized;
     const held = cacheGet(cacheKey);
-    if (held !== null) return held;
+    if (held !== undefined) return held;
 
     const sites = source === "mal" ? ["myanimelist/anime"] :
       source === "anilist" ? ["anilist/anime"] :
       source === "anidb" ? ["anidb"] :
+      source === "tvdb" ? ["thetvdb"] :
       source === "imdb" ? ["imdb"] :
       source === "tmdb" ? [type === "movie" ? "themoviedb/movie" : "themoviedb/tv", "themoviedb"] : [];
 
