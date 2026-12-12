@@ -21,15 +21,23 @@ function reportedHeight(format) {
  */
 export function inspectPlayerResponse(payload) {
   const status = payload?.playabilityStatus?.status;
-  if (!status) return { available: null, height: 0, reason: "missing-playability-status" };
+  const videoDetails = payload?.videoDetails || {};
+  const identity = {
+    ...(typeof videoDetails.author === "string" && videoDetails.author.trim()
+      ? { authorName: videoDetails.author.trim().slice(0, 160) } : {}),
+    ...(typeof videoDetails.channelId === "string" && /^UC[A-Za-z0-9_-]{20,}$/.test(videoDetails.channelId)
+      ? { channelId: videoDetails.channelId } : {})
+  };
+  if (!status) return { available: null, height: 0, reason: "missing-playability-status", ...identity };
   if (status !== "OK") {
     if (REGION_OR_ACCOUNT_SENSITIVE.has(status)) {
-      return { available: null, height: 0, reason: status };
+      return { available: null, height: 0, reason: status, ...identity };
     }
     return {
       available: false,
       height: 0,
       reason: status,
+      ...identity,
       ...(status === "UNPLAYABLE" && payload?.playabilityStatus?.reason
         ? { detail: String(payload.playabilityStatus.reason).slice(0, 160) }
         : {})
@@ -45,8 +53,8 @@ export function inspectPlayerResponse(payload) {
     .filter(height => Number.isFinite(height) && height > 0);
   const height = Math.max(0, ...heights);
   return height > 0
-    ? { available: true, height }
-    : { available: null, height: 0, reason: "playable-but-resolution-unreported" };
+    ? { available: true, height, ...identity }
+    : { available: null, height: 0, reason: "playable-but-resolution-unreported", ...identity };
 }
 
 /**
