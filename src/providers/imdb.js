@@ -28,6 +28,18 @@ export function heightOf(value = "") {
   return Number(label.match(/\d{3,4}/)?.[0] || 0);
 }
 
+function isTrustedPlaybackUrl(value) {
+  try {
+    const url = new URL(String(value || ""));
+    return url.protocol === "https:" &&
+      url.hostname === "imdb-video.media-imdb.com" &&
+      (!url.port || url.port === "443") &&
+      !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
 function classifyEncoding(encoding) {
   const url = String(encoding?.url || "").replaceAll("&amp;", "&");
   const mime = String(encoding?.videoMimeType || encoding?.mimeType || "").toLowerCase();
@@ -41,7 +53,7 @@ function parseVideoNode(node) {
   if (!node || typeof node !== "object" || !/^vi\d{6,}$/.test(node.id || "")) return null;
   const encodings = (Array.isArray(node.playbackURLs) ? node.playbackURLs : [])
     .map(classifyEncoding)
-    .filter(item => item.url.startsWith("https://") && (item.mp4 || item.hls));
+    .filter(item => isTrustedPlaybackUrl(item.url) && (item.mp4 || item.hls));
   return { id: node.id, encodings };
 }
 
@@ -217,7 +229,7 @@ export async function selectPlayback(video, fetchImpl, externalSignal) {
   try {
     for (const encoding of hls) {
       try {
-        const response = await fetchImpl(encoding.url, { signal: hlsSignal });
+        const response = await fetchImpl(encoding.url, { signal: hlsSignal, redirect: "error" });
         if (!response.ok) continue;
         const manifest = await response.text();
         if (manifest.length > 256_000) continue;
