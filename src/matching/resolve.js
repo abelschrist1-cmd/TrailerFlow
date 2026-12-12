@@ -27,12 +27,14 @@ export async function resolveTrailer({
   identifierResolver = null, tenraiProvider = null, deadlineMs = 27000, now = Date.now
 }) {
   const started = now(), attempts = [];
+  const scale = Math.min(1, Math.max(0, Number(deadlineMs) || 0) / 26000);
+  const budgets = Object.fromEntries(Object.entries(BUDGET).map(([key, value]) => [key, Math.floor(value * scale)]));
   const finish = (source, cacheTtlSeconds, streams) => ({ source, cacheTtlSeconds, streams, attempts });
   if (!["movie", "series"].includes(type) || !parsed || typeof parsed !== "object") return finish(null, 300, []);
 
   if (identifierResolver && typeof identifierResolver.resolve === "function") {
-    const reserve = BUDGET.imdb + BUDGET.tmdb + (parsed.malId ? BUDGET.tenrai : 0) + BUDGET.kino;
-    const budget = allocate(remaining(started, deadlineMs, now), BUDGET.ids, reserve);
+    const reserve = budgets.imdb + budgets.tmdb + (parsed.malId ? budgets.tenrai : 0) + budgets.kino;
+    const budget = allocate(remaining(started, deadlineMs, now), budgets.ids, reserve);
     if (budget > 0) {
       const began = now(); let error = null;
       try {
@@ -49,8 +51,8 @@ export async function resolveTrailer({
 
   // 1. IMDb — primary source for all supported movies and series.
   if (parsed.imdbId && imdbProvider) {
-    const reserve = BUDGET.tmdb + (parsed.malId ? BUDGET.tenrai : 0) + BUDGET.kino;
-    const budget = allocate(remaining(started, deadlineMs, now), BUDGET.imdb, reserve);
+    const reserve = budgets.tmdb + (parsed.malId ? budgets.tenrai : 0) + budgets.kino;
+    const budget = allocate(remaining(started, deadlineMs, now), budgets.imdb, reserve);
     if (budget > 0) {
       const began = now(); let results = [], error = null;
       try { results = await resolveWithDeadline(imdbProvider, { ...parsed, type }, { defaultTimeoutMs: budget, deadlineMs: budget }); }
@@ -69,7 +71,7 @@ export async function resolveTrailer({
 
   // 2. TMDB — first fallback for every title, including anime.
   let left = remaining(started, deadlineMs, now);
-  const tmdbBudget = allocate(left, BUDGET.tmdb, (parsed.malId ? BUDGET.tenrai : 0) + BUDGET.kino);
+  const tmdbBudget = allocate(left, budgets.tmdb, (parsed.malId ? budgets.tenrai : 0) + budgets.kino);
   if (tmdbBudget > 0 && tmdbProvider) {
     const began = now(); let results = [], error = null;
     try { results = await resolveWithDeadline(tmdbProvider, { ...parsed, type }, { defaultTimeoutMs: tmdbBudget, deadlineMs: tmdbBudget }); }
@@ -81,7 +83,7 @@ export async function resolveTrailer({
 
   // 3. Tenrai — only an exact MAL ID positively confirms anime identity.
   left = remaining(started, deadlineMs, now);
-  const tenraiBudget = allocate(left, BUDGET.tenrai, BUDGET.kino);
+  const tenraiBudget = allocate(left, budgets.tenrai, budgets.kino);
   if (tenraiBudget > 0 && parsed.malId && tenraiProvider) {
     const began = now(); let results = [], error = null;
     try { results = await resolveWithDeadline(tenraiProvider, { ...parsed, type }, { defaultTimeoutMs: tenraiBudget, deadlineMs: tenraiBudget }); }
@@ -93,7 +95,7 @@ export async function resolveTrailer({
 
   // 4. KinoCheck — final fallback. Two exact IDs get independent time slices.
   left = remaining(started, deadlineMs, now);
-  const kinoBudget = Math.min(left, BUDGET.kino);
+  const kinoBudget = Math.min(left, budgets.kino);
   if (kinoBudget > 0 && kinoCheckProvider) {
     const twoIds = Boolean(parsed.imdbId && parsed.tmdbId);
     const firstBudget = twoIds ? Math.max(1000, Math.floor(kinoBudget * 0.48)) : kinoBudget;
