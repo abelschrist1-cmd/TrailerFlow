@@ -72,6 +72,28 @@ function ratePolicy(pathname) {
   return null;
 }
 
+const recentResolutionDiagnostics = [];
+function recordResolutionDiagnostic({ type, source, streams, cached = false }) {
+  const stream = Array.isArray(streams) ? streams[0] : null;
+  const title = String(stream?.title || "No playable trailer returned").slice(0, 240);
+  const heightMatch = title.match(/(\\d{3,4})p\\s+(verified|observed)/i);
+  const qualityInspection = heightMatch
+    ? { status: heightMatch[2].toLowerCase(), height: Number(heightMatch[1]) }
+    : /unknown|unverified/i.test(title)
+      ? { status: "unknown", height: null }
+      : { status: "not_reported", height: null };
+  recentResolutionDiagnostics.unshift({
+    timestamp: new Date().toISOString(),
+    type,
+    provider: source || (stream?.name || "").replace(/^.*?·\\s*/, "") || "none",
+    title,
+    qualityInspection,
+    outcome: stream ? "trailer_selected" : "no_trailer",
+    cached
+  });
+  if (recentResolutionDiagnostics.length > 30) recentResolutionDiagnostics.length = 30;
+}
+
 export function createTrailerFlowServer({
   appManifest = manifest,
   appConfig = config,
@@ -235,6 +257,12 @@ export function createTrailerFlowServer({
 
       if (url.pathname === "/manifest.json") return sendJson(res, appManifest, 0, 200, "no-store", true);
 
+      if (url.pathname === "/api/diagnostics") return sendJson(res, {
+        ok: true,
+        description: "Recent Trailer+ provider selections. Quality inspection describes the selected trailer only.",
+        recentResolutions: recentResolutionDiagnostics
+      }, 0, 200, "no-store");
+
       if (url.pathname === "/api/status") return sendJson(res, {
         ok: true,
         version: appManifest.version,
@@ -307,7 +335,15 @@ export function createTrailerFlowServer({
                 "anidb:" + parsed.anidbId);
       const cacheKey = [type, sourceId, parsed.season ?? "", parsed.episode ?? ""].join(":");
       const cached = cacheStore.get(cacheKey);
-      if (cached !== undefined) return sendJson(res, { streams: cached }, 300, 200, null, true);
+      if (cached !== undefined) {
+        recordResolutionDiagnostic({
+          type,
+          source: null,
+          streams: cached,
+          cached: true
+        });
+        return sendJson(res, { streams: cached }, 300, 200, null, true);
+      }
 
       const resolution = await singleFlightStore.run(cacheKey, async () => {
         const result = await resolveTrailer({
@@ -321,6 +357,7 @@ export function createTrailerFlowServer({
           deadlineMs: appConfig.resolutionTimeoutMs
         });
         const streams = Array.isArray(result?.streams) ? result.streams : [];
+        recordResolutionDiagnostic({ type, source: result?.source || null, streams });
         const requestedTtl = Number(result?.cacheTtlSeconds) || 300;
         const cacheTtl = streams.length
           ? Math.max(60, Math.min(appConfig.cacheTtlSeconds, requestedTtl))
