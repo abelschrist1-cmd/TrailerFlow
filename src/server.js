@@ -4,6 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { config } from "./config.js";
 import { parseVideoId } from "./matching/ids.js";
+import { createIdentifierResolver } from "./matching/identifier-enrichment.js";
 import { resolveTrailer } from "./matching/resolve.js";
 import { MemoryCache } from "./cache/memory-cache.js";
 import { SingleFlight } from "./cache/single-flight.js";
@@ -16,6 +17,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(await readFile(join(here, "../manifest.json"), "utf8"));
 const defaultCache = new MemoryCache(config.cacheTtlSeconds, config.cacheMaxEntries);
 const defaultSingleFlight = new SingleFlight();
+const defaultIdentifierResolver = createIdentifierResolver({
+  tmdbApiKey: config.tmdbApiKey,
+  timeoutMs: Math.min(config.requestTimeoutMs, 1200)
+});
 const defaultImdbProvider = createImdbProvider({ timeoutMs: Math.min(config.requestTimeoutMs, 1800) });
 const defaultYoutubeInspector = createYoutubeVerifier({ timeoutMs: 900 });
 const defaultKinoCheckProvider = createKinoCheckProvider({
