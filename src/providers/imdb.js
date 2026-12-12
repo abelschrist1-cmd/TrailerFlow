@@ -13,8 +13,8 @@ const QUERY = `query TitleTrailer($id: ID!) {
   }
 }`;
 
-const TITLE_PAGE_BUDGET_MS = 8_000;
-const VIDEO_PAGE_BUDGET_MS = 5_000;
+const TITLE_PAGE_BUDGET_MS = 10_000;
+const VIDEO_PAGE_BUDGET_MS = 7_000;
 const REFUSAL_BACKOFF_MS = 30 * 60_000;
 const FAILURE_BACKOFF_MS = 5 * 60_000;
 
@@ -213,13 +213,14 @@ async function requestHtml(fetchImpl, url, timeoutMs, externalSignal) {
 }
 
 export async function selectPlayback(video, fetchImpl, externalSignal) {
-  // Strict verified-HD policy: only inspected 1080p+ renditions are eligible.
-  // HLS master playlists are inspected before choice.
+  // Prefer confirmed 1080p+, but retain valid playback URLs whose resolution
+  // metadata is missing. Confirmed 720p and SD encodings are not fallbacks.
   const mp4 = selectMp4(video.encodings, 1080);
   if (mp4 && mp4.height >= 2160) return mp4;
 
   let best = mp4;
   let bestHeight = mp4?.height || 0;
+  let unknownFallback = video.encodings.find(item => item.height === 0 && (item.mp4 || item.hls)) || null;
   const hls = video.encodings.filter(item => item.hls).filter((item,index,array) =>
     array.findIndex(other => other.url === item.url) === index
   ).slice(0, 2);
@@ -237,6 +238,8 @@ export async function selectPlayback(video, fetchImpl, externalSignal) {
         if (height >= 1080 && height > bestHeight) {
           best = { ...encoding, height };
           bestHeight = height;
+        } else if (height === 0 && !unknownFallback) {
+          unknownFallback = encoding;
         }
       } catch {
         // Ignore this manifest; only a separately verified MP4 may survive.
@@ -245,10 +248,10 @@ export async function selectPlayback(video, fetchImpl, externalSignal) {
   } finally {
     clearTimeout(timer);
   }
-  return best;
+  return best || unknownFallback;
 }
 
-export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = Date.now } = {}) {
+export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = Date.now } = {}) {
   const backoff = createBackoff(now);
   // IMDb trailer data is title-level, so reuse verified results across
   // separate season/episode requests for the same IMDb title.
@@ -287,7 +290,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
 
   return {
     name: "IMDb",
-    timeoutMs: Math.min(timeoutMs + 400, 3000),
+    timeoutMs: Math.min(timeoutMs + 500, 7000),
     getStats() {
       return { cachedTitles: resultCache.size, cacheHits };
     },
@@ -365,7 +368,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
 
       const unique = new Map();
       for (const item of evaluated) {
-        if (!item.selected || item.ttl < 60 || item.selected.height < 1080) continue;
+        if (!item.selected || item.ttl < 60 || (item.selected.height > 0 && item.selected.height < 1080)) continue;
         const key = item.selected.url;
         const previous = unique.get(key);
         if (!previous || item.selected.height > previous.selected.height) unique.set(key, item);
@@ -378,7 +381,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
 
       const output = ranked.map(({ selected, ttl }) => {
         const height = selected.height || 0;
-        const label = height >= 2160 ? "4K" : height >= 1440 ? "1440p" : height >= 1080 ? "1080p" : "SD";
+        const label = height >= 2160 ? "4K verified" : height >= 1440 ? "1440p verified" : height >= 1080 ? "1080p verified" : "resolution unverified";
         return {
           name: "Trailer+ · IMDb",
           title: `IMDb · ${label}`,
@@ -387,7 +390,8 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
           height,
           cacheTtlSeconds: Math.min(ttl, 1800),
           // Every returned rendition independently verifies at least 1080p.
-          qualityVerified: true,
+          qualityVerified: height >= 1080,
+          resolutionVerified: height >= 1080,
           fallback: false
         };
       });
