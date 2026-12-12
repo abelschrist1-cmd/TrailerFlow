@@ -58,17 +58,17 @@ function sendJson(res, data, maxAge = 300, status = 200, cacheControl = null, al
 }
 
 function clientAddress(req) {
-  // Render's edge proxy supplies CF-Connecting-IP. Never trust arbitrary
-  // X-Forwarded-For values: callers can prepend forged addresses to that list.
+  // Best-effort rate-limit grouping only, never authentication. Do not trust
+  // X-Forwarded-For: callers can prepend forged addresses to that list.
   const edgeAddress = req.headers["cf-connecting-ip"];
   if (typeof edgeAddress === "string" && isIP(edgeAddress.trim())) return edgeAddress.trim().toLowerCase();
   return String(req.socket?.remoteAddress || "unknown").slice(0, 100).toLowerCase();
 }
 
 function ratePolicy(pathname) {
-  if (pathname === "/manifest.json") return { name: "manifest", capacity: 30, refillPerSecond: 0.5 };
-  if (pathname === "/api/status") return { name: "status", capacity: 20, refillPerSecond: 1 / 3 };
-  if (pathname.startsWith("/stream/")) return { name: "stream", capacity: 60, refillPerSecond: 1 };
+  if (pathname === "/manifest.json") return { name: "manifest", capacity: 30, refillPerSecond: 0.5, globalCapacity: 300, globalRefillPerSecond: 10 };
+  if (pathname === "/api/status") return { name: "status", capacity: 20, refillPerSecond: 1 / 3, globalCapacity: 300, globalRefillPerSecond: 10 };
+  if (pathname.startsWith("/stream/")) return { name: "stream", capacity: 60, refillPerSecond: 1, globalCapacity: 200, globalRefillPerSecond: 10 };
   return null;
 }
 
@@ -115,6 +115,7 @@ export function createTrailerFlowServer({
         res.writeHead(204, {
           "access-control-allow-origin": "*",
           "access-control-allow-methods": "GET, OPTIONS",
+          "access-control-allow-headers": "content-type",
           "access-control-max-age": "86400",
           "vary": "Origin"
         });
@@ -131,9 +132,17 @@ export function createTrailerFlowServer({
 
       const policy = ratePolicy(url.pathname);
       if (policy) {
-        const limit = rateLimiter.consume(policy.name + ":" + clientAddress(req), policy);
-        if (!limit.allowed) {
-          res.setHeader("retry-after", String(limit.retryAfterSeconds));
+        // Global backstop protects a single instance even when requests arrive
+        // from many IPs or a caller attempts to rotate/spoof forwarded addresses.
+        const globalLimit = rateLimiter.consume("global:" + policy.name, {
+          capacity: policy.globalCapacity,
+          refillPerSecond: policy.globalRefillPerSecond
+        });
+        const clientLimit = globalLimit.allowed
+          ? rateLimiter.consume(policy.name + ":" + clientAddress(req), policy)
+          : globalLimit;
+        if (!clientLimit.allowed) {
+          res.setHeader("retry-after", String(clientLimit.retryAfterSeconds));
           return sendJson(res, policy.name === "status" ? { error: "rate_limited" } : { streams: [] }, 0, 429, "no-store", allowAddonCors);
         }
       }
