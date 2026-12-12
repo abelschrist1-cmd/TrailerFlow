@@ -159,3 +159,39 @@ test("non-anime titles never call Tenrai", async () => {
   assert.equal(result.source, "IMDb");
   assert.equal(tenraiCalls, 0);
 });
+
+
+test("2.0 anime benchmarks route each known series to its own Tenrai identity", async () => {
+  const benchmarks = [
+    { title: "The Apothecary Diaries", imdbId: "tt26743760", malId: "54492" },
+    { title: "Attack on Titan", imdbId: "tt2560140", malId: "16498" },
+    { title: "Bleach", imdbId: "tt0434665", malId: "269" },
+    { title: "Bleach: Thousand-Year Blood War", imdbId: "tt14986406", malId: "41467" }
+  ];
+  for (const benchmark of benchmarks) {
+    let tenraiId = null;
+    let imdbCalls = 0;
+    const result = await resolveTrailer({
+      parsed: {
+        imdbId: benchmark.imdbId, tmdbId: null, tvdbId: null, kitsuId: null,
+        malId: benchmark.malId, anilistId: null, anidbId: null,
+        season: null, episode: null
+      },
+      type: "series",
+      tenraiProvider: {
+        timeoutMs: 100,
+        resolve: async ({ malId }) => {
+          tenraiId = malId;
+          return [{ source: "Tenrai", ytId: "abcdefghijk", title: benchmark.title + " official trailer" }];
+        }
+      },
+      imdbProvider: { timeoutMs: 100, resolve: async () => { imdbCalls++; return [imdbStream]; } },
+      kinoCheckProvider: { resolve: async () => [] },
+      tmdbProvider: { resolve: async () => [] }
+    });
+    assert.equal(tenraiId, benchmark.malId, benchmark.title + " must keep its exact MAL identity");
+    assert.equal(result.source, "Tenrai", benchmark.title + " should prefer Tenrai");
+    assert.equal(imdbCalls, 0, benchmark.title + " should not fall through after a valid Tenrai result");
+    assert.equal(result.streams.length, 1);
+  }
+});
