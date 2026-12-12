@@ -43,7 +43,7 @@ export function createIdentifierResolver({
     tmdbFinds: 0, malIdsFound: 0,
     lastOutcome: "not_requested"
   };
-  const budget = Math.max(300, Math.min(3000, Number(timeoutMs) || 1200));
+  const budget = Math.max(300, Math.min(4500, Number(timeoutMs) || 1200));
 
   function cacheGet(cacheKey) {
     const held = cache.get(cacheKey);

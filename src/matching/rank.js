@@ -1,17 +1,17 @@
 /**
- * Select only candidates whose playable video rendition was inspected.
- * Only verified 1080p+ passes. 720p is never eligible.
- * Unknown, unverified, and sub-1080p sources never pass.
+ * Prefer verified 1080p+ candidates. A provider may also offer a playable
+ * rendition with genuinely unknown resolution; that remains eligible but
+ * ranks below every verified HD candidate. Known sub-1080p sources do not pass.
  */
 export function rankCandidates(candidates, limit = 4) {
   const unique = new Map();
 
   for (const candidate of candidates || []) {
     if (!candidate || (!candidate.url && !candidate.ytId)) continue;
-    if (candidate.qualityVerified !== true) continue;
-
-    const height = Number(candidate.height);
-    if (!Number.isFinite(height) || height < 1080) continue;
+    const height = Number(candidate.height) || 0;
+    const verifiedHd = candidate.qualityVerified === true && height >= 1080;
+    const unknownPlayable = candidate.resolutionVerified === false && height === 0;
+    if (!verifiedHd && !unknownPlayable) continue;
 
     const key = candidate.url
       ? "url:" + candidate.url
@@ -23,9 +23,7 @@ export function rankCandidates(candidates, limit = 4) {
   }
 
   const eligible = [...unique.values()];
-  const preferred = eligible.some(item => item.height >= 1080)
-    ? eligible.filter(item => item.height >= 1080)
-    : [];
+  const preferred = eligible;
 
   return preferred.sort((a, b) =>
     b.height - a.height ||

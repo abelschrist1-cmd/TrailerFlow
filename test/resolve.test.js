@@ -42,9 +42,9 @@ test("IMDb receives a full primary-provider window before TMDB fallback", async 
   const result = await resolveTrailer({
     parsed: parsed(),
     type: "movie",
-    deadlineMs: 8500,
+    deadlineMs: 27000,
     imdbProvider: {
-      timeoutMs: 3000,
+      timeoutMs: 6500,
       resolve: async ({ timeoutMs }) => {
         receivedTimeout = timeoutMs;
         calls.push("IMDb");
@@ -54,7 +54,7 @@ test("IMDb receives a full primary-provider window before TMDB fallback", async 
     tmdbProvider: { resolve: async () => { calls.push("TMDB"); return []; } }
   });
   assert.equal(result.source, "IMDb");
-  assert.ok(receivedTimeout >= 2800, "IMDb should receive at least 2.8 seconds");
+  assert.ok(receivedTimeout >= 6000, "IMDb should receive its reserved primary-provider window");
   assert.deepEqual(calls, ["IMDb"]);
 });
 
@@ -240,4 +240,57 @@ test("a successful provider returns exactly one stream and never mixes sources",
   });
   assert.equal(result.streams.length, 1);
   assert.equal(result.streams[0].ytId, "kinocheck05");
+});
+
+
+test("provider timeouts preserve the full fallback chain and reserve later windows", async () => {
+  const calls = [], received = { kino: 0 };
+  const never = () => new Promise(() => {});
+  const result = await resolveTrailer({
+    parsed: parsed({ malId: "54492" }), type: "series", deadlineMs: 27000,
+    identifierResolver: { timeoutMs: 4500, resolve: async () => never() },
+    imdbProvider: { timeoutMs: 6500, resolve: async ({ timeoutMs }) => { calls.push("IMDb"); received.imdb = timeoutMs; return never(); } },
+    tmdbProvider: { timeoutMs: 5000, resolve: async ({ timeoutMs }) => { calls.push("TMDB"); received.tmdb = timeoutMs; return never(); } },
+    tenraiProvider: { timeoutMs: 4000, resolve: async ({ timeoutMs }) => { calls.push("Tenrai"); received.tenrai = timeoutMs; return never(); } },
+    kinoCheckProvider: { timeoutMs: 6000, resolve: async ({ timeoutMs, imdbId }) => { calls.push(imdbId ? "KinoCheck IMDb" : "KinoCheck TMDB"); received.kino += timeoutMs; return imdbId ? never() : [{ source: "KinoCheck", ytId: "kinotimeout1" }]; } }
+  });
+  assert.equal(result.source, "KinoCheck");
+  assert.deepEqual(calls, ["IMDb", "TMDB", "Tenrai", "KinoCheck IMDb", "KinoCheck TMDB"]);
+  assert.ok(received.imdb >= 6000);
+  assert.ok(received.tmdb >= 4500);
+  assert.ok(received.tenrai >= 3500);
+  assert.ok(received.kino >= 5000);
+  assert.equal(result.attempts.filter(item => item.outcome === "timeout").length, 5);
+  assert.equal(result.attempts[0].provider, "ID enrichment");
+  assert.equal(result.attempts[0].outcome, "timeout");
+});
+
+test("non-anime requests skip Tenrai and preserve its time for KinoCheck", async () => {
+  const calls = [];
+  const result = await resolveTrailer({
+    parsed: parsed(), type: "movie", deadlineMs: 27000,
+    imdbProvider: { timeoutMs: 6500, resolve: async () => { calls.push("IMDb"); return []; } },
+    tmdbProvider: { timeoutMs: 5000, resolve: async () => { calls.push("TMDB"); return []; } },
+    tenraiProvider: { resolve: async () => { calls.push("Tenrai"); return []; } },
+    kinoCheckProvider: { timeoutMs: 6000, resolve: async ({ timeoutMs, imdbId }) => {
+      calls.push(imdbId ? "KinoCheck IMDb" : "KinoCheck TMDB");
+      assert.ok(timeoutMs >= 2500); return imdbId ? [] : [{ source: "KinoCheck", ytId: "kinotimeout2" }];
+    } }
+  });
+  assert.deepEqual(calls, ["IMDb", "TMDB", "KinoCheck IMDb", "KinoCheck TMDB"]);
+  assert.equal(result.source, "KinoCheck");
+});
+
+test("provider attempts report elapsed time, allotted budget and result", async () => {
+  const result = await resolveTrailer({
+    parsed: parsed(), type: "movie",
+    imdbProvider: { timeoutMs: 100, resolve: async () => [] },
+    tmdbProvider: { timeoutMs: 100, resolve: async () => [{ source: "TMDB", ytId: "tmdbtiming01" }] }
+  });
+  assert.equal(result.attempts[0].provider, "IMDb");
+  assert.equal(result.attempts[0].outcome, "empty");
+  assert.ok(result.attempts[0].budgetMs >= 6000);
+  assert.equal(result.attempts[1].provider, "TMDB");
+  assert.equal(result.attempts[1].outcome, "candidate_found");
+  assert.ok(result.attempts[1].durationMs >= 0);
 });

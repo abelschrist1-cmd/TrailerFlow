@@ -1,8 +1,17 @@
-# Trailer+ 2.0.0
+# Trailer+ 2.1.0
 
-**Version 2.0.0 — Anime Identity & Routing Release**
+**Version 2.1.0 — Quality-First Resolution Release**
 
 This major release strengthens the exact-ID bridge between AIOMetadata, anime databases, trailer providers and Nuvio. It keeps the existing manifest ID and standard Nuvio stream envelope so existing addon installations can update in place.
+
+### 2.1.0 changes
+
+- Reserved provider windows: 4.5s ID enrichment, 6.5s IMDb, 5s TMDB, 4s Tenrai, and 6s KinoCheck inside a 27s overall resolution deadline.
+- IMDb remains the primary provider and now accepts a valid playback URL with unknown resolution, clearly labelled unverified. Verified 1080p+ remains preferred; confirmed sub-HD renditions remain rejected.
+- Every provider attempt records elapsed time, allotted budget and outcome in `/api/diagnostics`.
+- Empty addon results are cached for only 45 seconds, so temporary upstream outages do not suppress retries for five minutes.
+- KinoCheck's IMDb-ID and TMDB-ID lookups receive separate reserved windows so one slow lookup cannot starve the other.
+- Shared YouTube inspection receives a larger window for global-first and local-region availability checks.
 
 ### 2.0.0 changes
 
@@ -21,7 +30,7 @@ Trailer+ accepts the canonical identifier AIOMetadata places in the Stremio stre
 
 ## Provider order
 
-1. **IMDb** — primary source for every supported movie and series. Only independently verified 1080p or higher playback is accepted.
+1. **IMDb** — primary source for every supported movie and series. Verified 1080p+ playback is preferred; a valid IMDb playback URL with unknown resolution is also eligible and clearly labelled unverified. Confirmed 720p and SD encodings remain rejected.
 2. **TMDB** — first fallback for every title, including anime. Explicit SD/480p-or-lower candidates and confirmed unavailable videos are rejected; unknown resolution remains eligible and is labelled unverified.
 3. **Tenrai** — attempted only after IMDb and TMDB fail, and only when a positive MAL identity confirms the title is anime. Confirmed unavailable and 480p-or-lower videos are rejected; unknown resolution is allowed and verified HD is preferred.
 4. **KinoCheck** — final exact-ID fallback for movies and series. Exact IMDb and TMDB lookups are attempted separately; TVDB is translated through TMDB.
@@ -72,10 +81,12 @@ Only one stream object is returned. Nuvio remains responsible for resolving and 
 
 ## Reliability and diagnostics
 
+The default resolution deadline is 27 seconds. Within it, the resolver reserves approximately 4.5 seconds for ID enrichment, 6.5 seconds for IMDb, 5 seconds for TMDB, 4 seconds for confirmed-anime Tenrai, and 6 seconds for KinoCheck. The resolver remains sequential and skips Tenrai unless a MAL ID positively confirms anime identity. Actual durations and outcomes are recorded in `/api/diagnostics`; these timings are measured from live requests, not predicted from the configured limits.
+
 - Single-flight resolution for concurrent requests to the same title.
 - Bounded in-memory result cache.
 - Bounded 1,000-entry LRU crosswalk cache; positive mappings live for 24 hours and negative lookups for 15 minutes.
-- Provider deadlines and cancellation signals.
+- Provider deadlines and cancellation signals, with per-provider reserved budgets and per-attempt elapsed-time diagnostics.
 - KinoCheck cooldown after rate limiting and upstream server errors.
 - Safe /api/status diagnostics without API keys or signed URLs.
 - Invalid IDs and upstream failures return a clean empty streams array.

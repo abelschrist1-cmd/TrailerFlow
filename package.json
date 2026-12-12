@@ -1,8 +1,8 @@
 {
   "name": "trailer-plus",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": false,
-  "description": "Anime-aware intelligent trailer playback with AIOMetadata ID enrichment, verified IMDb playback, KinoCheck and TMDB fallback",
+  "description": "Quality-first trailer discovery with resilient IMDb, TMDB, anime-only Tenrai and KinoCheck fallback",
   "type": "module",
   "engines": {
     "node": ">=20.3"
