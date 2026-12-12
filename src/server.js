@@ -54,7 +54,8 @@ export function createTrailerFlowServer({
   singleFlightStore = defaultSingleFlight,
   imdbProvider = defaultImdbProvider,
   kinoCheckProvider = defaultKinoCheckProvider,
-  tmdbProvider = defaultTmdbProvider
+  tmdbProvider = defaultTmdbProvider,
+  identifierResolver = defaultIdentifierResolver
 } = {}) {
   return createServer(async (req, res) => {
     try {
@@ -164,6 +165,7 @@ export function createTrailerFlowServer({
           imdbProvider,
           kinoCheckProvider,
           tmdbProvider,
+          identifierResolver,
           deadlineMs: appConfig.resolutionTimeoutMs
         });
         const streams = Array.isArray(result?.streams) ? result.streams : [];
