@@ -48,7 +48,10 @@ test("identifier enrichment feeds newly discovered IMDb ID to the primary provid
       timeoutMs: 100,
       resolve: async ({ imdbId }) => { imdbInput = imdbId; return []; }
     },
-    kinoCheckProvider: { timeoutMs: 100, resolve: async () => { kinoCalls++; return []; } },
+    kinoCheckProvider: { timeoutMs: 100, resolve: async () => {
+      kinoCalls++;
+      return [{ source: "KinoCheck", ytId: "abcdefghijk", name: "Trailer+ · KinoCheck", title: "Official Trailer" }];
+    } },
     tmdbProvider: { resolve: async () => [] },
     deadlineMs: 4800
   });
