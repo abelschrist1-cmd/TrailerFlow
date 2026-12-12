@@ -1,19 +1,11 @@
 {
   "name": "trailerplus",
-  "version": "5.3.0",
+  "version": "5.4.0",
   "private": false,
   "description": "TrailerPlus precision trailer search and identity engine for Nuvio and AIOMetadata",
   "type": "module",
-  "engines": {
-    "node": ">=20.3"
-  },
-  "scripts": {
-    "start": "node src/server.js",
-    "dev": "node --watch src/server.js",
-    "test": "node --test"
-  },
-  "dependencies": {
-    "dotenv": "^16.4.7"
-  },
+  "engines": { "node": ">=20.3" },
+  "scripts": { "start": "node src/server.js", "dev": "node --watch src/server.js", "test": "node --test" },
+  "dependencies": { "dotenv": "^16.4.7" },
   "license": "MIT"
 }
