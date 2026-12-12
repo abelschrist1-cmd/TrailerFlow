@@ -260,7 +260,9 @@ test("provider timeouts preserve the full fallback chain and reserve later windo
   assert.ok(received.tmdb >= 4500);
   assert.ok(received.tenrai >= 3500);
   assert.ok(received.kino >= 5000);
-  assert.equal(result.attempts.filter(item => item.outcome === "timeout").length, 4);\n  assert.equal(result.attempts[0].provider, "ID enrichment");\n  assert.equal(result.attempts[0].outcome, "timeout");
+  assert.equal(result.attempts.filter(item => item.outcome === "timeout").length, 4);
+  assert.equal(result.attempts[0].provider, "ID enrichment");
+  assert.equal(result.attempts[0].outcome, "timeout");
 });
 
 test("non-anime requests skip Tenrai and preserve its time for KinoCheck", async () => {
