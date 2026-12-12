@@ -91,3 +91,17 @@ test("verifier does not cache failed upstream requests", async () => {
   await assert.rejects(verify("abcdefghijk"),/503/);
   assert.equal(calls,2);
 });
+
+
+test("player inspection returns uploader identity from YouTube video details", () => {
+  assert.deepEqual(inspectPlayerResponse({
+    playabilityStatus: { status: "OK" },
+    videoDetails: { author: "KinoCheck", channelId: "UC1234567890123456789012" },
+    streamingData: { formats: [{ mimeType: "video/mp4", height: 1080 }] }
+  }), {
+    available: true,
+    height: 1080,
+    authorName: "KinoCheck",
+    channelId: "UC1234567890123456789012"
+  });
+});
