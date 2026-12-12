@@ -245,3 +245,31 @@ test("AniList IDs resolve their exact MAL crosswalk through the official GraphQL
   assert.equal(result.anilistId, "16498");
   assert.equal(result.malId, "16498");
 });
+
+
+test("Kitsu TMDB crosswalk prefers the matching media type when both mappings exist", async () => {
+  const resolver = createIdentifierResolver({
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      if (parsed.pathname === "/api/edge/mappings") return { ok: true, json: async () => ({
+        data: [{ id: "1", type: "mappings",
+          attributes: { externalSite: "themoviedb/tv", externalId: "1399" },
+          relationships: { item: { data: { id: "500", type: "anime" } } }],
+        included: [{ id: "500", type: "anime" }]
+      }) };
+      if (parsed.pathname === "/api/edge/anime/500") return { ok: true, json: async () => ({
+        data: { id: "500", type: "anime" },
+        included: [
+          { id: "movie", type: "mappings", attributes: { externalSite: "themoviedb/movie", externalId: "603" } },
+          { id: "tv", type: "mappings", attributes: { externalSite: "themoviedb/tv", externalId: "1399" } }
+        ]
+      }) };
+      throw new Error("Unexpected request " + parsed.href);
+    }
+  });
+  const result = await resolver.resolve({
+    imdbId: null, tmdbId: "1399", tvdbId: null, kitsuId: null,
+    malId: null, anilistId: null, anidbId: null
+  }, "series");
+  assert.equal(result.tmdbId, "1399");
+});
