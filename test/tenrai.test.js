@@ -24,6 +24,13 @@ test("Tenrai selects verified HD over unknown resolution", async () => {
   assert.equal(result.length, 1);
   assert.equal(result[0].ytId, "abcdefghijk");
   assert.equal(result[0].qualityVerified, true);
+  assert.deepEqual(provider.getStats(), {
+    requests: 1, cacheHits: 0, apiRequests: 1, responses: 1,
+    promoEntries: 3, validCandidates: 1, inspectedCandidates: 1,
+    unavailableRejected: 0, subHdRejected: 0, selected: 1,
+    emptyResponses: 0, notFound: 0, upstreamErrors: 0,
+    lastOutcome: "selected_verified_hd"
+  });
 });
 
 test("Tenrai allows playable candidates with unknown resolution", async () => {
@@ -52,6 +59,9 @@ test("Tenrai rejects confirmed 480p and unavailable candidates", async () => {
       : { available: false }
   });
   assert.deepEqual(await provider.resolve({ malId: "3" }), []);
+  assert.equal(provider.getStats().unavailableRejected, 1);
+  assert.equal(provider.getStats().subHdRejected, 1);
+  assert.equal(provider.getStats().lastOutcome, "all_candidates_rejected");
 });
 
 test("Tenrai ignores music videos and malformed YouTube IDs", async () => {
