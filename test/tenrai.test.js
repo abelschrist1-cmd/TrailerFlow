@@ -112,3 +112,21 @@ test("Tenrai ignores music videos and malformed YouTube IDs", async () => {
   });
   assert.deepEqual(await provider.resolve({ malId: "4" }), []);
 });
+
+test("Tenrai limits preflight fan-out while retaining unknown candidates", async () => {
+  const inspected = [];
+  const promo = Array.from({ length: 6 }, (_, index) => ({
+    trailer: { youtube_id: [
+      "abcdefghijk", "lmnopqrstuv", "mnopqrstuvw",
+      "opqrstuvwxy", "pqrstuvwxyz", "qrstuvwxyz1"
+    ][index], title: "Official Trailer " + index, views: 100000 - index }
+  }));
+  const provider = createTenraiProvider({
+    fetchImpl: async () => ({ ok: true, json: async () => ({ data: { promo } }) }),
+    inspectYoutube: async id => { inspected.push(id); return null; }
+  });
+  const result = await provider.resolve({ malId: "123" });
+  assert.equal(inspected.length, 4);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].qualityVerified, false);
+});
