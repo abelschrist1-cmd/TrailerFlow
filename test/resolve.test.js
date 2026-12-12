@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { resolveTrailer } from "../src/matching/resolve.js";
 
 const imdbStream = {
-  name: "TrailerFlow · IMDb",
+  name: "Trailer+ · IMDb",
   title: "IMDb · 1080p",
   url: "https://imdb.example/trailer.mp4",
   height: 1080,
@@ -42,7 +42,7 @@ test("TMDB takes over with unverified-resolution candidates after IMDb fails str
       resolve: async () => {
         tmdbCalls++;
         return [{
-          name: "TrailerFlow · TMDB",
+          name: "Trailer+ · TMDB",
           title: "Trailer · resolution unverified · Official upload",
           source: "TMDB",
           ytId: "tmdbfallback1",
@@ -88,12 +88,12 @@ test("KinoCheck is tried after IMDb and before TMDB, and wins when it finds a tr
         kinoCalls++;
         return [{
           source: "KinoCheck",
-          name: "TrailerFlow · KinoCheck",
+          name: "Trailer+ · KinoCheck",
           title: "KinoCheck · Official Trailer · 1080p observed",
           ytId: "abcdefghijk"
         }, {
           source: "KinoCheck",
-          name: "TrailerFlow · KinoCheck",
+          name: "Trailer+ · KinoCheck",
           title: "KinoCheck · Alternate",
           ytId: "lmnopqrstuv"
         }];
