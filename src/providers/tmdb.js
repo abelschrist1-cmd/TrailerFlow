@@ -56,7 +56,7 @@ function rankVideos(videos) {
   return [...unique.values()]
     .sort((a, b) => scoreVideo(b) - scoreVideo(a) ||
       String(b.published_at || "").localeCompare(String(a.published_at || "")))
-    .slice(0, 8);
+    .slice(0, 12);
 }
 
 async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch, externalSignal) {
@@ -89,10 +89,7 @@ async function toStreams(videos, inspectYoutube, signal) {
   }).sort((a, b) => {
     const aObserved = observed.get(a.key)?.available === true ? Number(observed.get(a.key)?.height) || 0 : 0;
     const bObserved = observed.get(b.key)?.available === true ? Number(observed.get(b.key)?.height) || 0 : 0;
-    return bObserved - aObserved ||
-      resolutionHint(b) - resolutionHint(a) ||
-      Number(b.official === true) - Number(a.official === true) ||
-      scoreVideo(b) - scoreVideo(a);
+    return bObserved - aObserved || scoreVideo(b) - scoreVideo(a);
   });
 
   return eligible.map(video => {
