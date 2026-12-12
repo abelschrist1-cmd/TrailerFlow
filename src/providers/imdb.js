@@ -247,7 +247,7 @@ export function createImdbProvider({ timeoutMs = 4000, fetchImpl = fetch, now = 
         "x-imdb-client-name": CLIENT_NAME
       },
       body: JSON.stringify({ query: QUERY, variables: { id: imdbId } })
-    }, timeoutMs);
+    }, timeoutMs, signal);
     return parseImdbGraphql(payload);
   }
 
