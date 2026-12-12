@@ -57,5 +57,5 @@ test("identifier enrichment feeds newly discovered IMDb ID to the primary provid
   });
   assert.equal(imdbInput, "tt5323662");
   assert.equal(kinoCalls, 1);
-  assert.equal(result.source, null);
+  assert.equal(result.source, "KinoCheck");
 });
