@@ -277,15 +277,35 @@ export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = 
     const html = await requestHtml(fetchImpl, `https://www.imdb.com/title/${imdbId}/`, pageTimeoutMs, signal);
     const result = parseImdbTitlePage(html, imdbId);
     if (result.status !== "found") return result;
-    if ((result.videos || [result.video]).some(video => video.encodings.length)) return result;
 
-    // If IMDb exposes video IDs without inline encodings, inspect the first
-    // candidate's public video page rather than discarding the whole title.
-    const videoHtml = await requestHtml(fetchImpl, `https://www.imdb.com/video/${result.video.id}/`, videoTimeoutMs, signal);
-    const videoPage = parseImdbVideoPage(videoHtml, result.video.id);
-    return videoPage.status === "found"
-      ? { ...videoPage, videos: [videoPage.video] }
-      : videoPage;
+    // IMDb title pages can expose several video IDs without their encodings.
+    // Inspect more than the first ID: a stale/private first video must not
+    // hide a valid later trailer for the same title.
+    const sourceVideos = result.videos || (result.video ? [result.video] : []);
+    const resolved = [];
+    for (const candidate of sourceVideos.slice(0, 5)) {
+      if (candidate.encodings?.length) {
+        resolved.push(candidate);
+        continue;
+      }
+      try {
+        const videoHtml = await requestHtml(
+          fetchImpl,
+          `https://www.imdb.com/video/${candidate.id}/`,
+          videoTimeoutMs,
+          signal
+        );
+        const videoPage = parseImdbVideoPage(videoHtml, candidate.id);
+        if (videoPage.status === "found" && videoPage.video.encodings.length) {
+          resolved.push(videoPage.video);
+        }
+      } catch {
+        // Keep checking the remaining IMDb video IDs within the caller deadline.
+      }
+    }
+    return resolved.length
+      ? { status: "found", video: resolved[0], videos: resolved }
+      : { status: "pending" };
   }
 
   return {
