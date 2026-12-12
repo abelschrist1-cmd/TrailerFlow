@@ -132,17 +132,19 @@ export function createTrailerFlowServer({
 
       const policy = ratePolicy(url.pathname);
       if (policy) {
+        const clientLimit = rateLimiter.consume(policy.name + ":" + clientAddress(req), policy);
+        if (!clientLimit.allowed) {
+          res.setHeader("retry-after", String(clientLimit.retryAfterSeconds));
+          return sendJson(res, policy.name === "status" ? { error: "rate_limited" } : { streams: [] }, 0, 429, "no-store", allowAddonCors);
+        }
         // Global backstop protects a single instance even when requests arrive
         // from many IPs or a caller attempts to rotate/spoof forwarded addresses.
         const globalLimit = rateLimiter.consume("global:" + policy.name, {
           capacity: policy.globalCapacity,
           refillPerSecond: policy.globalRefillPerSecond
         });
-        const clientLimit = globalLimit.allowed
-          ? rateLimiter.consume(policy.name + ":" + clientAddress(req), policy)
-          : globalLimit;
-        if (!clientLimit.allowed) {
-          res.setHeader("retry-after", String(clientLimit.retryAfterSeconds));
+        if (!globalLimit.allowed) {
+          res.setHeader("retry-after", String(globalLimit.retryAfterSeconds));
           return sendJson(res, policy.name === "status" ? { error: "rate_limited" } : { streams: [] }, 0, 429, "no-store", allowAddonCors);
         }
       }
