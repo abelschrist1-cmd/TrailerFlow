@@ -293,7 +293,7 @@ export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = 
         // though parseVideoNode already validates their shape. Keep the
         // request origin fixed and encode the path segment before fetching.
         const videoId = String(candidate.id || "");
-        if (!/^vi\\d{6,}$/.test(videoId)) continue;
+        if (!/^vi\d{6,}$/.test(videoId)) continue;
         const videoUrl = new URL("https://www.imdb.com/");
         videoUrl.pathname = "/video/" + encodeURIComponent(videoId) + "/";
         const videoHtml = await requestHtml(
