@@ -88,9 +88,19 @@ async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch, externalSig
 
 async function toStreams(videos, inspectYoutube, signal) {
   const ranked = rankVideos(videos);
-  const checks = await Promise.all(ranked.map(async video => {
-    try { return [video.key, await inspectYoutube(video.key, { signal })]; }
-    catch { return [video.key, null]; }
+  // Inspect the complete, capped candidate set without creating a burst of
+  // twelve simultaneous upstream requests. Three workers preserve coverage
+  // while keeping latency, sockets, and upstream load predictable.
+  const checks = new Array(ranked.length);
+  let nextIndex = 0;
+  const workerCount = Math.min(3, ranked.length);
+  await Promise.all(Array.from({ length: workerCount }, async () => {
+    while (nextIndex < ranked.length) {
+      const index = nextIndex++;
+      const video = ranked[index];
+      try { checks[index] = [video.key, await inspectYoutube(video.key, { signal })]; }
+      catch { checks[index] = [video.key, null]; }
+    }
   }));
   const observed = new Map(checks);
   const eligible = ranked.filter(video => {
