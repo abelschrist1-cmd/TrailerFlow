@@ -289,6 +289,7 @@ export function createTrailerFlowServer({
           imdbRejectsConfirmedBelowHd: true,
           resolutionDeadlineMs: appConfig.resolutionTimeoutMs,
           providerBudgetsMs: { idEnrichment: 4500, imdb: 6500, tmdb: 5000, tenrai: 4000, kinoCheck: 6000 },
+          emptyResultCacheTtlSeconds: 45,
           tmdbRequiresVerifiedResolution: false,
           tmdbAllowsUnknownResolution: true,
           tmdbRejectsExplicitSdAnd480pOrLower: true,
@@ -368,7 +369,7 @@ export function createTrailerFlowServer({
         const requestedTtl = Number(result?.cacheTtlSeconds) || 300;
         const cacheTtl = streams.length
           ? Math.max(60, Math.min(appConfig.cacheTtlSeconds, requestedTtl))
-          : 300;
+          : 45;
         cacheStore.set(cacheKey, streams, cacheTtl);
         return { streams, cacheTtl };
       });
