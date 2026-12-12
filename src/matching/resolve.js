@@ -162,40 +162,46 @@ export async function resolveTrailer({
   remaining = remainingBudget(startedAt, deadlineMs, now);
   const kinoBudget = Math.min(remaining, 1800);
   if (kinoBudget > 0 && kinoCheckProvider) {
+    const hasSecondExactId = Boolean(parsed.imdbId && parsed.tmdbId);
+    const firstKinoBudget = hasSecondExactId
+      ? Math.max(50, Math.floor(kinoBudget * 0.55))
+      : kinoBudget;
+    let results = [];
     try {
-      const hasSecondExactId = Boolean(parsed.imdbId && parsed.tmdbId);
-      const firstKinoBudget = hasSecondExactId
-        ? Math.max(50, Math.floor(kinoBudget * 0.55))
-        : kinoBudget;
-      let results = await resolveWithDeadline(
+      results = await resolveWithDeadline(
         kinoCheckProvider,
         { ...parsed, type },
         { defaultTimeoutMs: firstKinoBudget, deadlineMs: firstKinoBudget }
       );
+    } catch (error) {
+      // A failed IMDb-ID lookup must not prevent the independent TMDB-ID retry.
+      console.warn("[KinoCheck IMDb-ID lookup] " + safeMessage(error));
+    }
 
-      // KinoCheck accepts one exact ID per lookup. If the IMDb lookup has no
-      // playable result, retry with the distinct TMDB ID while budget remains.
-      if (!firstResult(results, "KinoCheck", item => Boolean(item?.ytId)) && hasSecondExactId) {
-        remaining = remainingBudget(startedAt, deadlineMs, now);
-        if (remaining > 0) {
+    // KinoCheck accepts one exact ID per lookup. Retry with the distinct TMDB
+    // ID whenever the IMDb lookup has no valid trailer or errors/times out.
+    if (!firstResult(results, "KinoCheck", item => Boolean(item?.ytId)) && hasSecondExactId) {
+      remaining = remainingBudget(startedAt, deadlineMs, now);
+      if (remaining > 0) {
+        try {
           results = await resolveWithDeadline(
             kinoCheckProvider,
             { ...parsed, imdbId: null, type },
             { defaultTimeoutMs: remaining, deadlineMs: remaining }
           );
+        } catch (error) {
+          console.warn("[KinoCheck TMDB-ID lookup] " + safeMessage(error));
         }
       }
+    }
 
-      const selected = firstResult(results, "KinoCheck", item => Boolean(item?.ytId));
-      if (selected) {
-        return {
-          source: "KinoCheck",
-          cacheTtlSeconds: Number(selected.cacheTtlSeconds) || 3600,
-          streams: [asStream(selected, "KinoCheck")]
-        };
-      }
-    } catch (error) {
-      console.warn("[KinoCheck final fallback] " + safeMessage(error));
+    const selected = firstResult(results, "KinoCheck", item => Boolean(item?.ytId));
+    if (selected) {
+      return {
+        source: "KinoCheck",
+        cacheTtlSeconds: Number(selected.cacheTtlSeconds) || 3600,
+        streams: [asStream(selected, "KinoCheck")]
+      };
     }
   }
 
