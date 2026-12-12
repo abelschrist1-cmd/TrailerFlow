@@ -1,29 +1,13 @@
 {
   "id": "com.trailerflow.nuvio",
-  "version": "5.3.0",
+  "version": "5.4.0",
   "name": "TrailerPlus",
-  "description": "TrailerPlus — precision trailer discovery for Nuvio and AIOMetadata, with device-resolved YouTube playback, resilient IMDb → TMDB → Tenrai anime-only fallback.",
-  "types": [
-    "movie",
-    "series"
-  ],
-  "resources": [
-    {
-      "name": "stream",
-      "types": [
-        "movie",
-        "series"
-      ],
-      "idPrefixes": [
-        "tt",
-        "tmdb:",
-        "tvdb:",
-        "kitsu:",
-        "mal:",
-        "anilist:",
-        "anidb:"
-      ]
-    }
-  ],
+  "description": "TrailerPlus — precision trailer discovery for Nuvio and AIOMetadata, with device-resolved playback and exact-ID anime routing: IMDb → Tenrai → TMDB.",
+  "types": ["movie", "series"],
+  "resources": [{
+    "name": "stream",
+    "types": ["movie", "series"],
+    "idPrefixes": ["tt", "tmdb:", "tvdb:", "kitsu:", "mal:", "anilist:", "anidb:"]
+  }],
   "catalogs": []
 }
