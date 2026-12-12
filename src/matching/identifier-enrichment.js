@@ -74,21 +74,27 @@ export function createIdentifierResolver({
   }
 
   async function findKitsuAnimeId(source, externalId, signal) {
-    const site = source === "mal" ? "myanimelist/anime" :
-      source === "anilist" ? "anilist/anime" : "anidb";
-    const url = new URL("https://kitsu.io/api/edge/mappings");
-    url.searchParams.set("filter[externalSite]", site);
-    url.searchParams.set("filter[externalId]", String(externalId));
-    url.searchParams.set("include", "item");
-    const payload = await getJson(url, signal);
-    const item = (Array.isArray(payload?.data) ? payload.data : [])
-      .find(entry => String(entry?.attributes?.externalSite || "").toLowerCase() === site &&
-        String(entry?.attributes?.externalId || "") === String(externalId));
-    const included = Array.isArray(payload?.included) ? payload.included : [];
-    const relation = item?.relationships?.item?.data;
-    const anime = included.find(entry => entry?.id === relation?.id &&
-      String(entry?.type || "").toLowerCase() === "anime");
-    return anime?.id && positiveId(anime.id) ? String(anime.id) : null;
+    const sites = source === "mal" ? ["myanimelist/anime"] :
+      source === "anilist" ? ["anilist/anime"] :
+      source === "anidb" ? ["anidb"] :
+      source === "imdb" ? ["imdb"] :
+      source === "tmdb" ? ["themoviedb/movie", "themoviedb/tv", "themoviedb"] : [];
+    for (const site of sites) {
+      const url = new URL("https://kitsu.io/api/edge/mappings");
+      url.searchParams.set("filter[externalSite]", site);
+      url.searchParams.set("filter[externalId]", String(externalId));
+      url.searchParams.set("include", "item");
+      const payload = await getJson(url, signal).catch(() => null);
+      const item = (Array.isArray(payload?.data) ? payload.data : [])
+        .find(entry => String(entry?.attributes?.externalSite || "").toLowerCase() === site &&
+          String(entry?.attributes?.externalId || "") === String(externalId));
+      const included = Array.isArray(payload?.included) ? payload.included : [];
+      const relation = item?.relationships?.item?.data;
+      const anime = included.find(entry => entry?.id === relation?.id &&
+        String(entry?.type || "").toLowerCase() === "anime");
+      if (anime?.id && positiveId(anime.id)) return String(anime.id);
+    }
+    return null;
   }
 
   return {
@@ -103,6 +109,10 @@ export function createIdentifierResolver({
       if (cachedResult && cachedResult.expiresAt > now()) return { ...cachedResult.value };
       const result = { ...parsed };
       let kitsuId = positiveId(parsed.kitsuId);
+      // Resolve exact external IDs directly through Kitsu mappings. This is
+      // the bridge that lets an IMDb/TMDB-only AIO request reach MAL.
+      if (!kitsuId && parsed.imdbId) kitsuId = await findKitsuAnimeId("imdb", parsed.imdbId, signal).catch(() => null);
+      if (!kitsuId && parsed.tmdbId) kitsuId = await findKitsuAnimeId("tmdb", parsed.tmdbId, signal).catch(() => null);
       if (!kitsuId && parsed.malId) kitsuId = await findKitsuAnimeId("mal", parsed.malId, signal).catch(() => null);
       if (!kitsuId && parsed.anilistId) kitsuId = await findKitsuAnimeId("anilist", parsed.anilistId, signal).catch(() => null);
       if (!kitsuId && parsed.anidbId) kitsuId = await findKitsuAnimeId("anidb", parsed.anidbId, signal).catch(() => null);
@@ -116,6 +126,12 @@ export function createIdentifierResolver({
         if (!result.tvdbId && tvdb) result.tvdbId = positiveId(tvdb.id);
         if (!result.imdbId && imdb) result.imdbId = imdb.id;
         if (!result.tmdbId && tmdb) result.tmdbId = positiveId(tmdb.id);
+        const mal = mappings.find(item => ["myanimelistanime", "myanimelist"].includes(item.site) && positiveId(item.id));
+        const anilist = mappings.find(item => ["anilistanime", "anilist"].includes(item.site) && positiveId(item.id));
+        const anidb = mappings.find(item => item.site === "anidb" && positiveId(item.id));
+        if (!result.malId && mal) result.malId = positiveId(mal.id);
+        if (!result.anilistId && anilist) result.anilistId = positiveId(anilist.id);
+        if (!result.anidbId && anidb) result.anidbId = positiveId(anidb.id);
       }
 
       if (!result.tmdbId && result.imdbId) {
