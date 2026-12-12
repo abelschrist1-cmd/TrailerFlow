@@ -129,3 +129,48 @@ test("missing TMDB season metadata falls back to the series trailer collection",
   assert.ok(calls.some(url=>url.includes("/tv/1399/videos")));
   assert.deepEqual(result.map(item=>item.ytId),["lmnopqrstuv"]);
 });
+
+
+test("episode trailers are checked before season and series fallback", async () => {
+  const calls = [];
+  const fetchImpl = async url => {
+    const value = String(url);
+    calls.push(value);
+    if (value.includes("/tv/1399/season/2/episode/7/videos")) {
+      return { ok: true, json: async () => ({ results: [
+        { site: "YouTube", key: "abcdefghijk", type: "Trailer", name: "Episode 7 Official Trailer" }
+      ] }) };
+    }
+    if (value.includes("/tv/1399/season/2/videos") || value.includes("/tv/1399/videos")) {
+      throw new Error("broader fallback should not run when episode trailer exists");
+    }
+    throw new Error("unexpected URL " + value);
+  };
+  const provider = createTmdbProvider({ apiKey: "test-key", fetchImpl });
+  const result = await provider.resolve({
+    tmdbId: "1399", type: "series", season: 2, episode: 7
+  });
+  assert.equal(result[0].ytId, "abcdefghijk");
+  assert.ok(calls.some(url => url.includes("/tv/1399/season/2/episode/7/videos")));
+  assert.equal(calls.some(url => url.includes("/tv/1399/season/2/videos")), false);
+});
+
+test("episode video absence falls back to season trailers and then series trailers", async () => {
+  const calls = [];
+  const fetchImpl = async url => {
+    const value = String(url);
+    calls.push(value);
+    if (value.includes("/tv/1399/season/2/episode/7/videos")) return { ok: true, json: async () => ({ results: [] }) };
+    if (value.includes("/tv/1399/season/2/videos")) return { ok: true, json: async () => ({ results: [
+      { site: "YouTube", key: "abcdefghijk", type: "Trailer", name: "Season 2 Official Trailer" }
+    ] }) };
+    throw new Error("unexpected URL " + value);
+  };
+  const provider = createTmdbProvider({ apiKey: "test-key", fetchImpl });
+  const result = await provider.resolve({
+    tmdbId: "1399", type: "series", season: 2, episode: 7
+  });
+  assert.equal(result[0].ytId, "abcdefghijk");
+  assert.ok(calls.findIndex(url => url.includes("/episode/7/videos")) <
+    calls.findIndex(url => url.includes("/season/2/videos")));
+});
