@@ -11,6 +11,7 @@ import { SingleFlight } from "./cache/single-flight.js";
 import { createImdbProvider } from "./providers/imdb.js";
 import { createTmdbProvider } from "./providers/tmdb.js";
 import { createKinoCheckProvider } from "./providers/kinocheck.js";
+import { createTenraiProvider } from "./providers/tenrai.js";
 import { createYoutubeVerifier } from "./providers/youtube.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -19,13 +20,17 @@ const defaultCache = new MemoryCache(config.cacheTtlSeconds, config.cacheMaxEntr
 const defaultSingleFlight = new SingleFlight();
 const defaultIdentifierResolver = createIdentifierResolver({
   tmdbApiKey: config.tmdbApiKey,
-  timeoutMs: Math.min(config.requestTimeoutMs, 1200)
+  timeoutMs: Math.min(config.requestTimeoutMs, 1800)
 });
 const defaultImdbProvider = createImdbProvider({ timeoutMs: Math.min(config.requestTimeoutMs, 1400) });
 const defaultYoutubeInspector = createYoutubeVerifier({ timeoutMs: 900 });
 const defaultKinoCheckProvider = createKinoCheckProvider({
   apiKey: config.kinoCheckApiKey,
   tmdbApiKey: config.tmdbApiKey,
+  timeoutMs: Math.min(config.requestTimeoutMs, 1800),
+  inspectYoutube: defaultYoutubeInspector
+});
+const defaultTenraiProvider = createTenraiProvider({
   timeoutMs: Math.min(config.requestTimeoutMs, 1800),
   inspectYoutube: defaultYoutubeInspector
 });
@@ -55,7 +60,8 @@ export function createTrailerFlowServer({
   imdbProvider = defaultImdbProvider,
   kinoCheckProvider = defaultKinoCheckProvider,
   tmdbProvider = defaultTmdbProvider,
-  identifierResolver = defaultIdentifierResolver
+  identifierResolver = defaultIdentifierResolver,
+  tenraiProvider = defaultTenraiProvider
 } = {}) {
   return createServer(async (req, res) => {
     try {
@@ -104,12 +110,13 @@ export function createTrailerFlowServer({
           tmdb: Boolean(appConfig.tmdbApiKey),
           kinoCheck: true,
           kinoCheckApiKeyConfigured: Boolean(appConfig.kinoCheckApiKey),
-          youtubeResolutionInspection: true
+          youtubeResolutionInspection: true,
+          tenraiAnimeTrailers: true
         },
         resolutionPolicy: {
           primary: "IMDb",
           fallback: "KinoCheck → TMDB",
-          providerOrder: ["IMDb", "KinoCheck", "TMDB"],
+          providerOrder: ["Tenrai (confirmed anime only)", "IMDb", "KinoCheck", "TMDB"],
           selectionStrategy: "sequential-first-valid-provider",
           maxStreamsPerRequest: 1,
           mixesProviders: false,
@@ -120,6 +127,10 @@ export function createTrailerFlowServer({
           tmdbRejectsExplicitSdAnd480pOrLower: true,
           youtubePlaybackInspection: "reject-confirmed-480p-or-lower-allow-unknown",
           tmdbSmartRanking: true,
+          tenraiAnimeMinimumAcceptedHeight: 0,
+          tenraiAnimeRejectsConfirmedHeightAtOrBelow: 480,
+          tenraiAnimeAllowsUnknownResolution: true,
+          tenraiAnimePrefersVerifiedHd: true,
           youtubeSmartSearch: false
         },
         providerHealth: {
@@ -130,7 +141,7 @@ export function createTrailerFlowServer({
           inFlightResolutions: singleFlightStore.size
         },
         integration: "aiometadata-stream-v2",
-        qualityPolicy: "imdb-verified-1080p-kinoCheck-hd-tmdb-flexible"
+        qualityPolicy: "anime-tenrai-reject-confirmed-480p-or-lower-allow-unknown; imdb-verified-1080p-kinoCheck-hd-tmdb-flexible"
       }, 30);
 
       const parts = url.pathname.split("/");
@@ -171,6 +182,7 @@ export function createTrailerFlowServer({
           kinoCheckProvider,
           tmdbProvider,
           identifierResolver,
+          tenraiProvider,
           deadlineMs: appConfig.resolutionTimeoutMs
         });
         const streams = Array.isArray(result?.streams) ? result.streams : [];
