@@ -343,3 +343,56 @@ test("AIOMetadata IMDb-only requests enrich exact TMDB and TVDB IDs before KinoC
   assert.equal(kinoRequest.tvdbId, "81189");
   assert.ok(mappingRequests.some(url => url.pathname === "/3/find/tt0944947"));
 });
+
+
+test("provider diagnostics expose the selected source and YouTube inspection outcome", async () => {
+  const imdbProvider = {
+    timeoutMs: 100,
+    resolve: async () => [{
+      name: "Trailer+ · IMDb",
+      title: "Official Trailer · 1080p verified",
+      url: "https://cdn.example/trailer.mp4",
+      height: 1080,
+      qualityVerified: true,
+      cacheTtlSeconds: 600
+    }]
+  };
+  await withServer({ imdbProvider }, async base => {
+    const streamResponse = await fetch(base + "/stream/movie/tt1234567.json");
+    assert.equal(streamResponse.status, 200);
+    const streamPayload = await streamResponse.json();
+    assert.equal(streamPayload.streams.length, 1);
+    assert.match(streamPayload.streams[0].title, /^IMDb ·/);
+
+    const diagnosticsResponse = await fetch(base + "/api/diagnostics", { cache: "no-store" });
+    assert.equal(diagnosticsResponse.status, 200);
+    const diagnostics = await diagnosticsResponse.json();
+    assert.equal(diagnostics.ok, true);
+    assert.equal(diagnostics.recentResolutions[0].provider, "IMDb");
+    assert.equal(diagnostics.recentResolutions[0].type, "movie");
+    assert.equal(diagnostics.recentResolutions[0].qualityInspection.status, "verified");
+    assert.equal(diagnostics.recentResolutions[0].qualityInspection.height, 1080);
+  });
+});
+
+test("provider diagnostics mark unverified YouTube resolution as unknown", async () => {
+  const tmdbProvider = {
+    resolve: async () => [{
+      name: "Trailer+ · TMDB",
+      title: "Trailer · resolution unverified",
+      ytId: "abcdefghijk",
+      source: "TMDB"
+    }]
+  };
+  await withServer({
+    identifierResolver: null,
+    imdbProvider: { resolve: async () => [] },
+    kinoCheckProvider: { resolve: async () => [] },
+    tmdbProvider
+  }, async base => {
+    await fetch(base + "/stream/movie/603.json");
+    const diagnostics = await (await fetch(base + "/api/diagnostics")).json();
+    assert.equal(diagnostics.recentResolutions[0].provider, "TMDB");
+    assert.equal(diagnostics.recentResolutions[0].qualityInspection.status, "unknown");
+  });
+});
