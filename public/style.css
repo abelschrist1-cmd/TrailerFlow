@@ -38,3 +38,28 @@ footer{border-top:1px solid var(--line);padding:20px 0;color:#777;font-size:10px
   .scroll-progress{display:none}
   .scroll-reveal,.scroll-reveal.is-visible{opacity:1;transform:none;transition:none}
 }
+
+
+/* Bold, centered streaming-style footer */
+footer{padding:42px 0 34px}
+.foot{flex-direction:column;justify-content:center;align-items:center;gap:24px;text-align:center}
+.footer-brand{align-items:center;gap:7px}
+.footer-brand>span{
+  color:#fff;font-family:"DM Sans",Arial,sans-serif;font-size:clamp(34px,6vw,46px);
+  font-weight:800;letter-spacing:-2.2px;line-height:1;
+  text-shadow:0 2px 18px rgba(255,255,255,.09);
+}
+.footer-brand small{font-size:9px;color:#666;letter-spacing:.15px}
+.footer-links{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:9px;color:#fff;font-size:12px;font-weight:800;letter-spacing:1.15px;
+}
+.footer-links a{color:#f5f5f5;transition:color .2s ease,letter-spacing .2s ease}
+.footer-links a:hover,.footer-links a:focus-visible{color:var(--red);letter-spacing:1.5px}
+.footer-links>span{color:var(--red);font-size:12px;line-height:1}
+@media(max-width:420px){
+  footer{padding:36px 0 30px}
+  .foot{gap:21px}
+  .footer-brand>span{font-size:38px;letter-spacing:-1.9px}
+  .footer-links{font-size:11px;gap:8px}
+}
