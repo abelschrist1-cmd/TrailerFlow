@@ -168,7 +168,7 @@ test("KinoCheck is the final fallback after IMDb, TMDB and anime-only Tenrai fai
     } }
   });
   assert.equal(result.source, "KinoCheck");
-  assert.deepEqual(calls, ["IMDb", "TMDB", "Tenrai", "KinoCheck IMDb", "KinoCheck TMDB"]);
+  assert.deepEqual(calls, ["IMDb", "TMDB", "Tenrai", "KinoCheck"]);
 });
 
 test("provider exceptions do not prevent the next fallback from being tried", async () => {
@@ -255,7 +255,7 @@ test("provider timeouts preserve the full fallback chain and reserve later windo
     kinoCheckProvider: { timeoutMs: 6000, resolve: async ({ timeoutMs, imdbId }) => { calls.push(imdbId ? "KinoCheck IMDb" : "KinoCheck TMDB"); received.kino += timeoutMs; return imdbId ? [] : [{ source: "KinoCheck", ytId: "kinotimeout1" }]; } }
   });
   assert.equal(result.source, "KinoCheck");
-  assert.deepEqual(calls, ["IMDb", "TMDB", "Tenrai", "KinoCheck"]);
+  assert.deepEqual(calls, ["IMDb", "TMDB", "Tenrai", "KinoCheck IMDb", "KinoCheck TMDB"]);
   assert.ok(received.imdb >= 6000);
   assert.ok(received.tmdb >= 4500);
   assert.ok(received.tenrai >= 3500);
