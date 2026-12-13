@@ -1,7 +1,7 @@
 import { rankCandidates } from "./rank.js";
 import { resolveWithDeadline } from "./provider-deadline.js";
 
-const BUDGET = Object.freeze({ imdb: 2500, ids: 800, tmdb: 2300, tenrai: 900 });
+const BUDGET = Object.freeze({ imdb: 2500, ids: 1600, tmdb: 2300, tenrai: 900 });
 const MIN_TMDB_FALLBACK_BUDGET = 1500;
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 
@@ -60,33 +60,39 @@ export async function resolveTrailer({
   };
 
   let enriched = false;
-  const enrich = async () => {
-    if (enriched) return;
+  let enrichmentPromise = null;
+  const enrich = () => {
+    if (enrichmentPromise) return enrichmentPromise;
+    if (enriched) return Promise.resolve();
     enriched = true;
-    if (!identifierResolver || typeof identifierResolver.resolve !== "function") return;
+    if (!identifierResolver || typeof identifierResolver.resolve !== "function") return Promise.resolve();
     const budget = allocate(remaining(started, deadlineMs, now), budgets.ids);
-    if (!budget) return;
+    if (!budget) return Promise.resolve();
     const began = now();
-    let error = null;
-    try {
-      parsed = await resolveWithDeadline(
-        { timeoutMs: budget, resolve: value => identifierResolver.resolve(value, type, { signal: value.signal, timeoutMs: value.timeoutMs }) },
-        parsed, { defaultTimeoutMs: budget, deadlineMs: budget }
-      );
-    } catch (caught) { error = caught; console.warn("[ID enrichment] " + safeMessage(caught)); }
-    attempts.push({
-      provider: "ID enrichment", durationMs: Math.max(0, now() - began), budgetMs: budget,
-      outcome: error ? "error" : "completed",
-      identifiers: { imdb: Boolean(parsed.imdbId), tmdb: Boolean(parsed.tmdbId), tvdb: Boolean(parsed.tvdbId), mal: Boolean(parsed.malId) },
-      identityConflicts: Array.isArray(parsed.identityConflicts) ? parsed.identityConflicts : []
-    });
+    enrichmentPromise = (async () => {
+      let error = null;
+      try {
+        parsed = await resolveWithDeadline(
+          { timeoutMs: budget, resolve: value => identifierResolver.resolve(value, type, { signal: value.signal, timeoutMs: value.timeoutMs }) },
+          parsed, { defaultTimeoutMs: budget, deadlineMs: budget }
+        );
+      } catch (caught) { error = caught; console.warn("[ID enrichment] " + safeMessage(caught)); }
+      attempts.push({
+        provider: "ID enrichment", durationMs: Math.max(0, now() - began), budgetMs: budget,
+        outcome: error ? "error" : "completed",
+        identifiers: { imdb: Boolean(parsed.imdbId), tmdb: Boolean(parsed.tmdbId), tvdb: Boolean(parsed.tvdbId), mal: Boolean(parsed.malId) },
+        identityConflicts: Array.isArray(parsed.identityConflicts) ? parsed.identityConflicts : []
+      });
+    })();
+    return enrichmentPromise;
   };
 
-  if (!parsed.imdbId) await enrich();
+  if (parsed.imdbId) void enrich();
+  else await enrich();
 
   // IMDb is always the primary source, independent of content type.
   if (parsed.imdbId && imdbProvider) {
-    const reserve = (enriched ? 0 : budgets.ids) + MIN_TMDB_FALLBACK_BUDGET + (parsed.malId ? budgets.tenrai : 0);
+    const reserve = MIN_TMDB_FALLBACK_BUDGET + (parsed.malId ? budgets.tenrai : 0);
     const budget = allocate(remaining(started, deadlineMs, now), budgets.imdb, reserve);
     const imdb = await runProvider("IMDb", imdbProvider, "IMDb", { ...parsed, type }, budget);
     if (imdb) {
@@ -102,7 +108,7 @@ export async function resolveTrailer({
     }
   }
 
-  if (parsed.imdbId && !enriched) await enrich();
+  if (parsed.imdbId) await enrich();
 
   // A MAL ID is an exact crosswalk, not a title guess. Only then route anime
   // through Tenrai before TMDB; regular content keeps TMDB as first fallback.
