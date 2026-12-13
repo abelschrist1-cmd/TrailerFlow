@@ -19,3 +19,5 @@ services:
         value: "5700"
       - key: CACHE_TTL_SECONDS
         value: "21600"
+      - key: PLAYBACK_REGION
+        value: "RO"
