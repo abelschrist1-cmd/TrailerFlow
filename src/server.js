@@ -91,7 +91,7 @@ export function createTrailerFlowServer({
     recentResolutionDiagnostics.unshift({
       timestamp: new Date().toISOString(),
       type,
-      provider: source || (stream?.name || "").replace(/^.*?·\\s*/, "") || "none",
+      provider: source || (stream?.name || "").replace(/^.*?·\s*/, "") || "none",
       title,
       qualityInspection,
       outcome: stream ? "trailer_selected" : "no_trailer",
@@ -334,15 +334,25 @@ export function createTrailerFlowServer({
               parsed.anilistId ? "anilist:" + parsed.anilistId :
                 "anidb:" + parsed.anidbId);
       const cacheKey = [type, sourceId, parsed.season ?? "", parsed.episode ?? ""].join(":");
-      const cached = cacheStore.get(cacheKey);
+      const cachedEntry = typeof cacheStore.getWithTtl === "function"
+        ? cacheStore.getWithTtl(cacheKey)
+        : null;
+      const cached = cachedEntry ? cachedEntry.value : cachedEntry === undefined
+        ? (typeof cacheStore.getWithTtl === "function" ? undefined : cacheStore.get(cacheKey))
+        : undefined;
       if (cached !== undefined) {
+        const remainingTtl = cachedEntry?.ttlSeconds;
         recordResolutionDiagnostic({
           type,
           source: null,
           streams: cached,
           cached: true
         });
-        return sendJson(res, { streams: cached }, 300, 200, null, true);
+        return sendJson(res, { streams: cached },
+          Number.isFinite(remainingTtl) ? Math.min(300, remainingTtl) : 300,
+          200,
+          Number.isFinite(remainingTtl) && remainingTtl <= 0 ? "no-store" : null,
+          true);
       }
 
       const resolution = await singleFlightStore.run(cacheKey, async () => {
