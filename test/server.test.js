@@ -339,10 +339,8 @@ test("AIOMetadata IMDb-only requests fall back to TMDB using the enriched exact 
     });
   });
   assert.equal(tmdbRequest.imdbId, "tt0944947");
-  // The direct TMDB lookup starts with the exact IMDb ID while enrichment
-  // runs concurrently; TMDB can resolve this via its /find endpoint.
-  assert.equal(tmdbRequest.tmdbId, null);
-  assert.equal(tmdbRequest.tvdbId, null);
+  assert.equal(tmdbRequest.tmdbId, "603");
+  assert.equal(tmdbRequest.tvdbId, "81189");
 });
 
 test("near-expiry IMDb URLs are returned without caching", async () => {
@@ -539,7 +537,7 @@ test("AIOMetadata IMDb-only Apothecary Diaries request reaches Tenrai through TM
   });
   assert.equal(tenraiId, "54492");
   assert.equal(imdbCalls, 1);
-  assert.equal(tmdbCalls, 1);
+  assert.equal(tmdbCalls, 2);
   assert.ok(calls.some(url => url.includes("/3/find/tt26743760")));
   assert.ok(calls.some(url => url.includes("filter%5BexternalSite%5D=themoviedb%2Ftv")));
   const tmdbFindIndex = calls.findIndex(url => url.includes("/3/find/tt26743760"));
