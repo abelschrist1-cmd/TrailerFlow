@@ -268,6 +268,9 @@ export function createIdentifierResolver({
       const imdbKitsuPromise = !result.kitsuId && result.imdbId
         ? findKitsuAnimeId("imdb", result.imdbId, type, signal).catch(() => null)
         : Promise.resolve(null);
+      const tmdbFindPromise = !result.tmdbId && result.imdbId
+        ? tmdbFind(result.imdbId, "imdb_id", type, signal).catch(() => null)
+        : Promise.resolve(null);
       const tvdbFindPromise = !result.tmdbId && result.tvdbId && type === "series"
         ? tmdbFind(result.tvdbId, "tvdb_id", type, signal).catch(() => null)
         : Promise.resolve(null);
