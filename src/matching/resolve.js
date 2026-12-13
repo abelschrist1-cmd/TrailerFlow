@@ -153,7 +153,7 @@ export async function resolveTrailer({
     }
   }
 
-  if (parsed.imdbId) await enrich();
+  if (parsed.imdbId || parsed.tmdbId) await enrich();
 
   // Tenrai is included only when exact identity enrichment confirms anime.
   if (parsed.malId && tenraiProvider) {
