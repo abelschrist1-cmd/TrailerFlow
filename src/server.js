@@ -276,7 +276,7 @@ export function createTrailerFlowServer({
 
       if (url.pathname === "/api/diagnostics") return sendJson(res, {
         ok: true,
-        description: "Recent TrailerPlus stream resolutions with request IDs, requested identifiers, provider attempts, cache status, and selected-trailer quality inspection. Titles are not supplied by the Stremio stream protocol."
+        description: "Recent TrailerPlus stream resolutions with request IDs, requested identifiers, provider attempts, cache status, and selected-trailer quality inspection. Titles are not supplied by the Stremio stream protocol.",
         recentResolutions: recentResolutionDiagnostics
       }, 0, 200, "no-store");
 
