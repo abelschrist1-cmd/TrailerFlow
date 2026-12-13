@@ -74,10 +74,12 @@ export function parseImdbGraphql(payload) {
   const edges = payload?.data?.title?.primaryVideos?.edges;
   if (!Array.isArray(edges)) return { status: "pending" };
   if (edges.length === 0) return { status: "missing" };
+  // Keep valid video IDs even when GraphQL omits playbackURLs. Those IDs can
+  // still be hydrated through IMDb's dedicated video page.
   const videos = edges
     .slice(0, 8)
     .map(edge => parseVideoNode(edge?.node))
-    .filter(video => video && video.encodings.length);
+    .filter(Boolean);
   return videos.length ? { status: "found", video: videos[0], videos } : { status: "pending" };
 }
 
@@ -280,48 +282,40 @@ export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = 
     return parseImdbGraphql(payload);
   }
 
+  async function resolveVideoPages(sourceVideos, signal) {
+    const videoTimeoutMs = Math.max(250, Math.min(timeoutMs, VIDEO_PAGE_BUDGET_MS));
+    // Hydrate up to three candidate IDs concurrently; a dead first result
+    // should not prevent a later valid trailer from being selected.
+    const resolved = await Promise.all(sourceVideos.slice(0, 3).map(async candidate => {
+      if (candidate.encodings?.length) return candidate;
+      try {
+        // Treat IDs parsed from IMDb's remote response as untrusted input.
+        // Keep the origin fixed and encode the path segment before fetching.
+        const videoId = String(candidate.id || "");
+        if (!/^vi\d{6,}$/.test(videoId)) return null;
+        const videoUrl = new URL("https://www.imdb.com/");
+        videoUrl.pathname = "/video/" + encodeURIComponent(videoId) + "/";
+        const videoHtml = await requestHtml(fetchImpl, videoUrl.href, videoTimeoutMs, signal);
+        const videoPage = parseImdbVideoPage(videoHtml, candidate.id);
+        return videoPage.status === "found" && videoPage.video.encodings.length
+          ? videoPage.video
+          : null;
+      } catch {
+        return null;
+      }
+    }));
+    const videos = resolved.filter(Boolean);
+    return videos.length
+      ? { status: "found", video: videos[0], videos }
+      : { status: "pending" };
+  }
+
   async function lookupTitlePage(imdbId, signal) {
     const pageTimeoutMs = Math.max(250, Math.min(timeoutMs, TITLE_PAGE_BUDGET_MS));
-    const videoTimeoutMs = Math.max(250, Math.min(timeoutMs, VIDEO_PAGE_BUDGET_MS));
     const html = await requestHtml(fetchImpl, `https://www.imdb.com/title/${imdbId}/`, pageTimeoutMs, signal);
     const result = parseImdbTitlePage(html, imdbId);
     if (result.status !== "found") return result;
-
-    // IMDb title pages can expose several video IDs without their encodings.
-    // Inspect more than the first ID: a stale/private first video must not
-    // hide a valid later trailer for the same title.
-    const sourceVideos = result.videos || (result.video ? [result.video] : []);
-    const resolved = [];
-    for (const candidate of sourceVideos.slice(0, 3)) {
-      if (candidate.encodings?.length) {
-        resolved.push(candidate);
-        continue;
-      }
-      try {
-        // Treat IDs parsed from IMDb's remote page as untrusted input even
-        // though parseVideoNode already validates their shape. Keep the
-        // request origin fixed and encode the path segment before fetching.
-        const videoId = String(candidate.id || "");
-        if (!/^vi\d{6,}$/.test(videoId)) continue;
-        const videoUrl = new URL("https://www.imdb.com/");
-        videoUrl.pathname = "/video/" + encodeURIComponent(videoId) + "/";
-        const videoHtml = await requestHtml(
-          fetchImpl,
-          videoUrl.href,
-          videoTimeoutMs,
-          signal
-        );
-        const videoPage = parseImdbVideoPage(videoHtml, candidate.id);
-        if (videoPage.status === "found" && videoPage.video.encodings.length) {
-          resolved.push(videoPage.video);
-        }
-      } catch {
-        // Keep checking the remaining IMDb video IDs within the caller deadline.
-      }
-    }
-    return resolved.length
-      ? { status: "found", video: resolved[0], videos: resolved }
-      : { status: "pending" };
+    return resolveVideoPages(result.videos || (result.video ? [result.video] : []), signal);
   }
 
   return {
@@ -366,6 +360,17 @@ export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = 
       // A refusal is a signal to stop probing IMDb, not to immediately retry
       // through its HTML endpoint. During backoff we let TMDB take over.
       if (result.refused) return [];
+
+      // GraphQL can return primary video IDs without their playback encodings.
+      // Resolve those IDs directly instead of throwing them away and depending
+      // on the title page to repeat the same data.
+      if (result.status === "found") {
+        const sourceVideos = result.videos || (result.video ? [result.video] : []);
+        if (sourceVideos.some(video => !video.encodings?.length)) {
+          const hydrated = await resolveVideoPages(sourceVideos, signal);
+          result = hydrated.status === "found" ? hydrated : { status: "pending" };
+        }
+      }
 
       let usedTitlePage = false;
       if (result.status === "pending") {
