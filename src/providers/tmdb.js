@@ -126,18 +126,20 @@ async function toStreams(videos, inspectYoutube, signal, regionCode = "") {
     return {
       name: "Trailer+ · TMDB",
       title: video.type + " · " +
-        (observedHeight >= 720 ? observedHeight + "p observed · " :
-          hint >= 1080 ? hint + "p hint · resolution unverified · " :
-            hint === 720 ? "HD hint · resolution unverified · " :
-              "resolution unverified · ") +
+        (observedHeight >= 720 ? observedHeight + "p verified · " :
+          "UNVERIFIED fallback · " +
+            (hint >= 1080 ? hint + "p title hint · " :
+              hint === 720 ? "HD title hint · " : "")) +
         (video.name || "YouTube trailer"),
       ytId: video.key,
       source: "TMDB",
       type: video.type,
       official: Boolean(video.official),
-      height: observedHeight || hint,
+      // Never expose a title-derived guess as an observed resolution.
+      height: observedHeight,
+      resolutionHintHeight: hint || null,
       fallback: true,
-      qualityVerified: false,
+      qualityVerified: observedHeight >= 720,
       resolutionVerified: observedHeight > 0
     };
   });
