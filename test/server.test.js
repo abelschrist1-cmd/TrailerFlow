@@ -212,7 +212,7 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     const manifestResponse = await fetch(base + "/manifest.json", { cache: "no-store" });
     const manifest = await manifestResponse.json();
     assert.equal(status.version, manifest.version);
-    assert.equal(status.version, "5.4.2");
+    assert.equal(status.version, "5.4.3");
     assert.equal(status.resolutionPolicy.fallback, "Confirmed anime: Tenrai → TMDB; regular content: TMDB");
     assert.deepEqual(status.resolutionPolicy.providerOrder, ["IMDb", "Tenrai (confirmed anime only)", "TMDB"]);
     assert.equal(status.providers.tenraiAnimeTrailers, true);
