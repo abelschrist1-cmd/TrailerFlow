@@ -128,8 +128,9 @@ async function toStreams(videos, inspectYoutube, signal, regionCode = "") {
       title: video.type + " · " +
         (observedHeight >= 720 ? observedHeight + "p verified · " :
           "UNVERIFIED fallback · " +
-            (hint >= 1080 ? hint + "p title hint · " :
-              hint === 720 ? "HD title hint · " : "")) +
+            (hint >= 1080 ? hint + "p hint · resolution unverified · " :
+              hint === 720 ? "HD hint · resolution unverified · " :
+                "resolution unverified · ")) +
         (video.name || "YouTube trailer"),
       ytId: video.key,
       source: "TMDB",
