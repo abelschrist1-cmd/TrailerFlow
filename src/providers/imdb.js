@@ -69,10 +69,11 @@ function findPrimaryVideos(value) {
 
 export function parseImdbGraphql(payload) {
   // GraphQL operation errors can indicate schema drift, not an access refusal.
-  // HTTP 401/403/429 are classified separately by requestJson().
-  if (payload?.errors?.length) return { status: "pending" };
+  // HTTP 401/403/429 are classified separately by requestJson(). Preserve
+  // partial video data when the failing field is unrelated to primaryVideos.
   const edges = payload?.data?.title?.primaryVideos?.edges;
   if (!Array.isArray(edges)) return { status: "pending" };
+  if (payload?.errors?.length && edges.length === 0) return { status: "pending" };
   if (edges.length === 0) return { status: "missing" };
   // Keep valid video IDs even when GraphQL omits playbackURLs. Those IDs can
   // still be hydrated through IMDb's dedicated video page.
