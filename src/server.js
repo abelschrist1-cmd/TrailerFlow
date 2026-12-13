@@ -82,7 +82,8 @@ export function createTrailerFlowServer({
   // leaking provider history into one another.
   const recentResolutionDiagnostics = [];
   function recordResolutionDiagnostic({ type, source, streams, cached = false, attempts = [] }) {
-    const stream = Array.isArray(streams) ? streams[0] : null;\n    const streamList = Array.isArray(streams) ? streams : [];
+    const stream = Array.isArray(streams) ? streams[0] : null;
+    const streamList = Array.isArray(streams) ? streams : [];
     const title = String(stream?.title || "No playable trailer returned").slice(0, 240);
     const heightMatch = title.match(/(\d{3,4})p\s+(verified|observed)/i);
     const qualityInspection = heightMatch
@@ -96,7 +97,9 @@ export function createTrailerFlowServer({
       provider: source || (stream?.name || "").replace(/^.*?·\s*/, "") || "none",
       title,
       qualityInspection,
-      outcome: stream ? "trailer_choices_returned" : "no_trailer",\n      streamCount: streamList.length,\n      providers: streamList.map(item => String(item?.title || "").split(" ·")[0]).filter(Boolean),
+      outcome: stream ? "trailer_choices_returned" : "no_trailer",
+      streamCount: streamList.length,
+      providers: streamList.map(item => String(item?.title || "").split(" ·")[0]).filter(Boolean),
       cached,
       attempts: Array.isArray(attempts) ? attempts.slice(0, 8) : []
     });
