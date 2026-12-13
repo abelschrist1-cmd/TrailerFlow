@@ -146,3 +146,27 @@ test("TMDB retries with the exact ID discovered by anime enrichment after an emp
   assert.equal(result.source, "TMDB");
   assert.equal(result.streams[0].ytId, "ccccccccccc");
 });
+
+
+test("anime movie requests use the exact MAL identity for the Tenrai fallback", async () => {
+  const calls = [];
+  const result = await resolveTrailer({
+    parsed: { imdbId: null, tmdbId: "movie-identifier", tvdbId: null, kitsuId: null, malId: null, anilistId: null, anidbId: null },
+    type: "movie",
+    identifierResolver: {
+      resolveImdbId: async value => ({ ...value, imdbId: "tt1234567" }),
+      resolve: async value => ({ ...value, kitsuId: "67890", malId: "12345" })
+    },
+    imdbProvider: { resolve: async () => [] },
+    tenraiProvider: {
+      resolve: async ({ malId, type }) => {
+        calls.push("Tenrai:" + malId + ":" + type);
+        return [{ source: "Tenrai", ytId: "bbbbbbbbbbb", title: "Anime movie trailer" }];
+      }
+    },
+    tmdbProvider: { resolve: async () => [] }
+  });
+  assert.deepEqual(calls, ["Tenrai:12345:movie"]);
+  assert.equal(result.source, "Tenrai");
+  assert.equal(result.streams[0].ytId, "bbbbbbbbbbb");
+});
