@@ -188,7 +188,7 @@ test("an unavailable IMDb result continues through exact anime mapping, Tenrai, 
   assert.ok(calls.includes("ID mapping"));
   assert.ok(calls.includes("IMDb"));
   assert.ok(calls.includes("Tenrai 16498"));
-  assert.ok(calls.some(value => value.startsWith("TMDB tt1234567/")));
+  assert.ok(calls.includes("TMDB tt1234567/null"));
   assert.ok(calls.indexOf("ID mapping") < calls.indexOf("Tenrai 16498"));
   assert.equal(result.source, "TMDB");
   assert.equal(result.streams[0].ytId, "abcdefghijk");
