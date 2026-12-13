@@ -115,3 +115,34 @@ test("anime-native IDs are enriched before TMDB receives a lookup request", asyn
   assert.ok(events.indexOf("enrichment:done") < events.indexOf("TMDB:1429"));
   assert.equal(result.source, "TMDB");
 });
+
+
+test("TMDB retries with the exact ID discovered by anime enrichment after an empty IMDb lookup", async () => {
+  const calls = [];
+  const result = await resolveTrailer({
+    parsed: { imdbId: "tt2560140", tmdbId: null, tvdbId: null, kitsuId: null, malId: null, anilistId: null, anidbId: null },
+    type: "series",
+    identifierResolver: {
+      resolve: async value => {
+        await delay(20);
+        return { ...value, tmdbId: "1429", kitsuId: "7442", malId: "16498" };
+      }
+    },
+    imdbProvider: { resolve: async () => [] },
+    tenraiProvider: { resolve: async () => [] },
+    tmdbProvider: {
+      resolve: async ({ tmdbId, imdbId }) => {
+        calls.push({ tmdbId: tmdbId || null, imdbId });
+        return tmdbId === "1429"
+          ? [{ source: "TMDB", ytId: "ccccccccccc", qualityVerified: true, height: 1080 }]
+          : [];
+      }
+    }
+  });
+  assert.deepEqual(calls, [
+    { tmdbId: null, imdbId: "tt2560140" },
+    { tmdbId: "1429", imdbId: "tt2560140" }
+  ]);
+  assert.equal(result.source, "TMDB");
+  assert.equal(result.streams[0].ytId, "ccccccccccc");
+});
