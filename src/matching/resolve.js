@@ -1,4 +1,3 @@
-import { rankCandidates } from "./rank.js";
 import { resolveWithDeadline } from "./provider-deadline.js";
 
 const BUDGET = Object.freeze({ imdb: 2500, ids: 1600, tmdb: 2300, tenrai: 900 });
@@ -144,12 +143,17 @@ export async function resolveTrailer({
     const budget = allocate(remaining(started, deadlineMs, now), budgets.imdb, reserve);
     const imdbItems = await runProvider("IMDb", imdbProvider, "IMDb", { ...parsed, type }, budget);
     if (imdbItems.length) {
-      const ranked = rankCandidates([{
-        ...imdbItems[0], name: imdbItems[0].name || "TrailerPlus · IMDb",
-        title: sourceTitle(imdbItems[0].title || "Official trailer", "IMDb"),
-        trailer: true, direct: typeof imdbItems[0].url === "string"
-      }], 1);
-      appendProviderChoice(ranked, "IMDb");
+      // The IMDb provider has already ranked and filtered its candidates.
+      // Do not run them through the generic TMDB quality gate again: that
+      // gate intentionally requires resolution metadata, while valid IMDb
+      // YouTube trailers can arrive without it. The shared playable check
+      // above is sufficient to keep malformed IDs and unsafe URLs out.
+      const best = {
+        ...imdbItems[0],
+        name: imdbItems[0].name || "TrailerPlus · IMDb",
+        title: sourceTitle(imdbItems[0].title || "Official trailer", "IMDb")
+      };
+      appendProviderChoice([best], "IMDb");
     }
   }
 
