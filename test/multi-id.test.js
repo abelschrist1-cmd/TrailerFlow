@@ -24,5 +24,5 @@ test("IMDb mapping and direct TMDB lookup run concurrently for a TMDB-only ID", 
     } }
   });
   assert.equal(result.source, "TMDB");
-  assert.deepEqual([...calls].sort(), ["enrichment", "IMDb:tt5323662", "TMDB:378064:null"]);
+  assert.deepEqual([...calls].sort(), ["IMDb:tt5323662", "TMDB:378064:null", "enrichment"]);
 });
