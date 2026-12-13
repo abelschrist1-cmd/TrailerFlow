@@ -97,8 +97,36 @@ export async function resolveTrailer({
     return enrichmentPromise;
   };
 
-  if (parsed.imdbId) void enrich();
-  else await enrich();
+  if (parsed.imdbId) {
+    void enrich();
+  } else if (parsed.tmdbId && identifierResolver && typeof identifierResolver.resolveImdbId === "function") {
+    // Prioritize TMDB's exact external-ID endpoint so a TMDB-only Nuvio ID
+    // can still reach IMDb before slower anime crosswalk lookups complete.
+    const budget = allocate(remaining(started, deadlineMs, now), budgets.ids);
+    const began = now();
+    let error = null;
+    try {
+      if (budget > 0) {
+        parsed = await resolveWithDeadline(
+          { timeoutMs: budget, resolve: value => identifierResolver.resolveImdbId(value, type, { signal: value.signal, timeoutMs: value.timeoutMs }) },
+          parsed, { defaultTimeoutMs: budget, deadlineMs: budget }
+        );
+      }
+    } catch (caught) {
+      error = caught;
+      console.warn("[TMDB→IMDb mapping] " + safeMessage(caught));
+    }
+    attempts.push({
+      provider: "TMDB external IDs", durationMs: Math.max(0, now() - began), budgetMs: budget,
+      outcome: error ? "error" : parsed.imdbId ? "imdb_id_resolved" : "no_imdb_id",
+      identifiers: { imdb: Boolean(parsed.imdbId), tmdb: Boolean(parsed.tmdbId) }
+    });
+    // Continue anime and other exact-ID enrichment in the background while
+    // IMDb starts with the newly recovered ID.
+    void enrich();
+  } else {
+    await enrich();
+  }
 
   const appendProviderChoice = (items, source) => {
     if (!items.length) return;
