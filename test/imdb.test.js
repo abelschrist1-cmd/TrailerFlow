@@ -41,8 +41,8 @@ test("empty primaryVideos is a definitive missing result", () => {
   assert.deepEqual(parseImdbGraphql({data:{title:{primaryVideos:{edges:[]}}}}), {status:"missing"});
 });
 
-test("GraphQL errors remain pending and are marked as a refusal", () => {
-  assert.deepEqual(parseImdbGraphql({errors:[{message:"field unavailable"}]}), {status:"pending",refused:true});
+test("GraphQL operation errors remain pending so the public-page fallback can run", () => {
+  assert.deepEqual(parseImdbGraphql({errors:[{message:"field unavailable"}]}), {status:"pending"});
 });
 
 test("GraphQL video without playback encodings falls through to title-page lookup", () => {
@@ -358,6 +358,29 @@ test("verified IMDb trailer results are reused across repeated title and episode
   assert.equal(fetchCalls, 2, "expired playback results must be fetched again");
 });
 
+
+test("IMDb keeps a still-valid signed URL even when its cache safety window is short", async () => {
+  const now = 1_800_000_000_000;
+  const expiry = Math.floor((now + 5 * 60_000) / 1000);
+  const payload = { data: { title: { primaryVideos: { edges: [{ node: {
+    id: "vi123456789",
+    playbackURLs: [{
+      url: "https://imdb-video.media-imdb.com/vi123456789/trailer.mp4?Expires=" + expiry,
+      videoMimeType: "MP4", videoDefinition: "DEF_1080p"
+    }]
+  }}] } } } };
+  const provider = createImdbProvider({
+    now: () => now,
+    fetchImpl: async url => {
+      if (isImdbGraphqlRequest(url)) return { ok: true, status: 200, json: async () => payload };
+      throw new Error("unexpected IMDb request");
+    }
+  });
+  const result = await provider.resolve({ imdbId: "tt1234567" });
+  assert.equal(result.length, 1);
+  assert.equal(result[0].height, 1080);
+  assert.equal(result[0].cacheTtlSeconds, 0);
+});
 
 test("IMDb keeps a valid playback URL when its resolution metadata is unknown", async () => {
   const payload = { data: { title: { primaryVideos: { edges: [{ node: {
