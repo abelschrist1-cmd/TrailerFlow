@@ -317,7 +317,7 @@ test("IMDb GraphQL lookup propagates the resolver abort signal upstream", async 
   assert.equal(receivedSignal.aborted, true);
 });
 
-test("IMDb playback parsing rejects untrusted hosts and local-network targets", () => {
+test("IMDb drops untrusted playback hosts but retains the video ID for recovery", () => {
   const result = parseImdbGraphql({
     data: { title: { primaryVideos: { edges: [{ node: {
       id: "vi123456789",
@@ -328,7 +328,9 @@ test("IMDb playback parsing rejects untrusted hosts and local-network targets", 
       ]
     }}] } } }
   });
-  assert.equal(result.status, "pending");
+  assert.equal(result.status, "found");
+  assert.equal(result.video.id, "vi123456789");
+  assert.deepEqual(result.video.encodings, [], "untrusted playback URLs must not survive parsing");
 });
 
 test("IMDb HLS inspection refuses redirects outside its trusted CDN", async () => {
