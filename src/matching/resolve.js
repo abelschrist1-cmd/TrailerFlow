@@ -1,4 +1,3 @@
-import { rankCandidates } from "./rank.js";
 import { resolveWithDeadline } from "./provider-deadline.js";
 
 const BUDGET = Object.freeze({ imdb: 2500, ids: 1600, tmdb: 2300, tenrai: 900 });
@@ -97,8 +96,34 @@ export async function resolveTrailer({
     return enrichmentPromise;
   };
 
-  if (parsed.imdbId) void enrich();
-  else await enrich();
+  if (parsed.imdbId) {
+    void enrich();
+  } else if (parsed.tmdbId && identifierResolver && typeof identifierResolver.resolveImdbId === "function") {
+    // Prioritize TMDB's exact external-ID endpoint so a TMDB-only Nuvio ID
+    // can still reach IMDb before slower anime crosswalk lookups complete.
+    const budget = allocate(remaining(started, deadlineMs, now), budgets.ids);
+    const began = now();
+    let error = null;
+    try {
+      if (budget > 0) {
+        parsed = await resolveWithDeadline(
+          { timeoutMs: budget, resolve: value => identifierResolver.resolveImdbId(value, type, { signal: value.signal, timeoutMs: value.timeoutMs }) },
+          parsed, { defaultTimeoutMs: budget, deadlineMs: budget }
+        );
+      }
+    } catch (caught) {
+      error = caught;
+      console.warn("[TMDB→IMDb mapping] " + safeMessage(caught));
+    }
+    attempts.push({
+      provider: "TMDB external IDs", durationMs: Math.max(0, now() - began), budgetMs: budget,
+      outcome: error ? "error" : parsed.imdbId ? "imdb_id_resolved" : "no_imdb_id",
+      identifiers: { imdb: Boolean(parsed.imdbId), tmdb: Boolean(parsed.tmdbId) }
+    });
+    // Defer broader anime crosswalks until after IMDb has had its primary attempt.
+  } else {
+    await enrich();
+  }
 
   const appendProviderChoice = (items, source) => {
     if (!items.length) return;
@@ -118,16 +143,21 @@ export async function resolveTrailer({
     const budget = allocate(remaining(started, deadlineMs, now), budgets.imdb, reserve);
     const imdbItems = await runProvider("IMDb", imdbProvider, "IMDb", { ...parsed, type }, budget);
     if (imdbItems.length) {
-      const ranked = rankCandidates([{
-        ...imdbItems[0], name: imdbItems[0].name || "TrailerPlus · IMDb",
-        title: sourceTitle(imdbItems[0].title || "Official trailer", "IMDb"),
-        trailer: true, direct: typeof imdbItems[0].url === "string"
-      }], 1);
-      appendProviderChoice(ranked, "IMDb");
+      // The IMDb provider has already ranked and filtered its candidates.
+      // Do not run them through the generic TMDB quality gate again: that
+      // gate intentionally requires resolution metadata, while valid IMDb
+      // YouTube trailers can arrive without it. The shared playable check
+      // above is sufficient to keep malformed IDs and unsafe URLs out.
+      const best = {
+        ...imdbItems[0],
+        name: imdbItems[0].name || "TrailerPlus · IMDb",
+        title: sourceTitle(imdbItems[0].title || "Official trailer", "IMDb")
+      };
+      appendProviderChoice([best], "IMDb");
     }
   }
 
-  if (parsed.imdbId) await enrich();
+  if (parsed.imdbId || parsed.tmdbId) await enrich();
 
   // Tenrai is included only when exact identity enrichment confirms anime.
   if (parsed.malId && tenraiProvider) {

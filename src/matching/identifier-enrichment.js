@@ -38,7 +38,7 @@ export function createIdentifierResolver({
   const cache = new Map();
   const inFlightRequests = new Map();
   const stats = {
-    requests: 0, cacheHits: 0, deduplicatedFetches: 0, kitsuMappingLookups: 0,
+    requests: 0, cacheHits: 0, deduplicatedFetches: 0, tmdbExternalIdLookups: 0, kitsuMappingLookups: 0,
     kitsuMappingMatches: 0, kitsuAnimeDetails: 0,
     aniListLookups: 0, aniListMatches: 0,
     tmdbFinds: 0, malIdsFound: 0, identityConflicts: 0,
@@ -108,14 +108,20 @@ export function createIdentifierResolver({
 
   async function tmdbExternalIds(tmdbId, type, signal) {
     if (!key || !positiveId(tmdbId)) return {};
+    const cacheKey = "tmdb-external-ids:" + type + ":" + tmdbId;
+    const cached = cacheGet(cacheKey);
+    if (cached) return cached;
     const url = new URL("https://api.themoviedb.org/3/" +
       (type === "movie" ? "movie/" : "tv/") + encodeURIComponent(tmdbId) + "/external_ids");
     url.searchParams.set("api_key", key);
+    stats.tmdbExternalIdLookups++;
     const data = await getJson(url, signal);
-    return {
+    const ids = {
       imdbId: IMDB_ID.test(String(data?.imdb_id || "")) ? String(data.imdb_id) : null,
       tvdbId: positiveId(data?.tvdb_id)
     };
+    cacheSet(cacheKey, ids);
+    return ids;
   }
 
   async function kitsuMappings(kitsuId, signal) {
@@ -223,6 +229,15 @@ export function createIdentifierResolver({
   return {
     timeoutMs: budget,
     getStats() { return { ...stats, cacheEntries: cache.size, cacheLimit: MAX_CACHE_ENTRIES }; },
+    async resolveImdbId(parsed, type, { signal } = {}) {
+      if (!parsed || !["movie", "series"].includes(type) || parsed.imdbId || !parsed.tmdbId) return { ...parsed };
+      const ids = await tmdbExternalIds(parsed.tmdbId, type, signal);
+      return {
+        ...parsed,
+        ...(ids.imdbId ? { imdbId: ids.imdbId } : {}),
+        ...(ids.tvdbId && !parsed.tvdbId ? { tvdbId: ids.tvdbId } : {})
+      };
+    },
     async resolve(parsed, type, { signal } = {}) {
       stats.requests++;
       if (!parsed || !["movie", "series"].includes(type)) {
