@@ -111,7 +111,7 @@ export function createIdentifierResolver({
     const cacheKey = "tmdb-external-ids:" + type + ":" + tmdbId;
     const cached = cacheGet(cacheKey);
     if (cached) return cached;
-    const url = new URL("https://api.themoviedb.org/3/"
+    const url = new URL("https://api.themoviedb.org/3/" +
       (type === "movie" ? "movie/" : "tv/") + encodeURIComponent(tmdbId) + "/external_ids");
     url.searchParams.set("api_key", key);
     stats.tmdbExternalIdLookups++;
