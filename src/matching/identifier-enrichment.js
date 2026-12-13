@@ -36,8 +36,9 @@ export function createIdentifierResolver({
 } = {}) {
   const key = String(tmdbApiKey || "").trim();
   const cache = new Map();
+  const inFlightRequests = new Map();
   const stats = {
-    requests: 0, cacheHits: 0, kitsuMappingLookups: 0,
+    requests: 0, cacheHits: 0, deduplicatedFetches: 0, kitsuMappingLookups: 0,
     kitsuMappingMatches: 0, kitsuAnimeDetails: 0,
     aniListLookups: 0, aniListMatches: 0,
     tmdbFinds: 0, malIdsFound: 0, identityConflicts: 0,
@@ -64,18 +65,33 @@ export function createIdentifierResolver({
   }
 
   async function getJson(url, signal, requestTimeout = budget, init = {}) {
-    const timeout = AbortSignal.timeout(Math.max(250, Math.min(budget, requestTimeout || budget)));
-    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    const response = await fetchImpl(url, {
-      ...init,
-      headers: {
-        accept: "application/vnd.api+json, application/json",
-        ...(init.headers || {})
-      },
-      signal: requestSignal
-    });
-    if (!response.ok) throw new Error("Identifier lookup responded " + response.status);
-    return response.json();
+    const method = String(init.method || "GET").toUpperCase();
+    const requestKey = method + ":" + String(url) + ":" + String(init.body || "");
+    const existing = inFlightRequests.get(requestKey);
+    if (existing) {
+      stats.deduplicatedFetches++;
+      return existing;
+    }
+    const request = (async () => {
+      const timeout = AbortSignal.timeout(Math.max(250, Math.min(budget, requestTimeout || budget)));
+      const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      const response = await fetchImpl(url, {
+        ...init,
+        headers: {
+          accept: "application/vnd.api+json, application/json",
+          ...(init.headers || {})
+        },
+        signal: requestSignal
+      });
+      if (!response.ok) throw new Error("Identifier lookup responded " + response.status);
+      return response.json();
+    })();
+    inFlightRequests.set(requestKey, request);
+    try {
+      return await request;
+    } finally {
+      if (inFlightRequests.get(requestKey) === request) inFlightRequests.delete(requestKey);
+    }
   }
 
   async function tmdbFind(externalId, source, type, signal) {
@@ -134,7 +150,7 @@ export function createIdentifierResolver({
       const url = new URL("https://kitsu.io/api/edge/mappings");
       url.searchParams.set("filter[externalSite]", site);
       url.searchParams.set("filter[externalId]", String(externalId));
-      url.searchParams.set("include", "item");
+      url.searchParams.set("include", "item.mappings");
       const payload = await getJson(url, signal).catch(() => null);
       const item = (Array.isArray(payload?.data) ? payload.data : [])
         .find(entry => externalSiteKey(entry?.attributes?.externalSite) === externalSiteKey(site) &&
@@ -146,6 +162,8 @@ export function createIdentifierResolver({
       if (anime?.id && positiveId(anime.id)) {
         stats.kitsuMappingMatches++;
         const id = String(anime.id);
+        const nestedMappings = readAnimeMappings(payload);
+        if (nestedMappings.length) cacheSet("kitsu-details:" + id, nestedMappings);
         cacheSet(cacheKey, id);
         return id;
       }
