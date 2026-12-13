@@ -151,13 +151,20 @@ export function createIdentifierResolver({
       source === "imdb" ? ["imdb"] :
       source === "tmdb" ? [type === "movie" ? "themoviedb/movie" : "themoviedb/tv"] : [];
 
+    let lookupFailed = false;
     for (const site of sites) {
       stats.kitsuMappingLookups++;
       const url = new URL("https://kitsu.io/api/edge/mappings");
       url.searchParams.set("filter[externalSite]", site);
       url.searchParams.set("filter[externalId]", String(externalId));
       url.searchParams.set("include", "item.mappings");
-      const payload = await getJson(url, signal).catch(() => null);
+      let payload;
+      try {
+        payload = await getJson(url, signal);
+      } catch {
+        lookupFailed = true;
+        continue;
+      }
       const item = (Array.isArray(payload?.data) ? payload.data : [])
         .find(entry => externalSiteKey(entry?.attributes?.externalSite) === externalSiteKey(site) &&
           String(entry?.attributes?.externalId || "") === String(externalId));
@@ -174,6 +181,9 @@ export function createIdentifierResolver({
         return id;
       }
     }
+    // Do not turn a transient upstream failure into a long-lived "not anime"
+    // answer. Only cache a negative result when every mapping lookup completed.
+    if (lookupFailed) throw new Error("Kitsu mapping lookup failed");
     cacheSet(cacheKey, null, 15 * 60 * 1000);
     return null;
   }
@@ -194,7 +204,7 @@ export function createIdentifierResolver({
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ query, variables: id ? { id: Number(id) } : { idMal: Number(malId) } })
-    }).catch(() => null);
+    });
     const media = payload?.data?.Media;
     const mapped = {
       anilistId: positiveId(media?.id),
@@ -258,49 +268,63 @@ export function createIdentifierResolver({
 
       const suppliedIds = { imdbId: parsed.imdbId || null, tmdbId: parsed.tmdbId || null, tvdbId: parsed.tvdbId || null };
       const result = { ...parsed, identityConflicts: [] };
+      let lookupErrors = 0;
 
       // Exact IMDb→TMDB and IMDb→Kitsu crosswalks are independent. Run them
       // together so a short addon deadline does not serialize anime detection
       // behind a second network round-trip.
       const aniListPromise = result.anilistId && !result.malId
-        ? aniListCrosswalk(result, signal).catch(() => ({}))
+        ? aniListCrosswalk(result, signal).catch(() => { lookupErrors++; return {}; })
         : Promise.resolve({});
       const imdbKitsuPromise = !result.kitsuId && result.imdbId
-        ? findKitsuAnimeId("imdb", result.imdbId, type, signal).catch(() => null)
+        ? findKitsuAnimeId("imdb", result.imdbId, type, signal).catch(() => { lookupErrors++; return null; })
         : Promise.resolve(null);
       const tmdbFindPromise = !result.tmdbId && result.imdbId
-        ? tmdbFind(result.imdbId, "imdb_id", type, signal).catch(() => null)
+        ? tmdbFind(result.imdbId, "imdb_id", type, signal).catch(() => { lookupErrors++; return null; })
         : Promise.resolve(null);
-      const [aniListIds, imdbKitsuId, foundTmdbId] = await Promise.all([
-        aniListPromise, imdbKitsuPromise, tmdbFindPromise
+      const tvdbFindPromise = !result.tmdbId && result.tvdbId && type === "series"
+        ? tmdbFind(result.tvdbId, "tvdb_id", type, signal).catch(() => { lookupErrors++; return null; })
+        : Promise.resolve(null);
+      const [aniListIds, imdbKitsuId, foundTmdbId, foundTvdbTmdbId] = await Promise.all([
+        aniListPromise, imdbKitsuPromise, tmdbFindPromise, tvdbFindPromise
       ]);
       if (!result.anilistId && aniListIds.anilistId) result.anilistId = aniListIds.anilistId;
       if (!result.malId && aniListIds.malId) result.malId = aniListIds.malId;
       if (!result.tmdbId && foundTmdbId) result.tmdbId = foundTmdbId;
-      if (!result.tmdbId && result.tvdbId && type === "series") {
-        result.tmdbId = await tmdbFind(result.tvdbId, "tvdb_id", type, signal).catch(() => null);
-      }
+      if (!result.tmdbId && foundTvdbTmdbId) result.tmdbId = foundTvdbTmdbId;
 
-      let kitsuId = positiveId(result.kitsuId) || positiveId(imdbKitsuId);
       // Exact provider-ID crosswalks only; never title-search or guess.
-      // Prefer the canonical TMDB mapping, then anime-native identifiers.
-      if (!kitsuId && result.tmdbId) kitsuId = await findKitsuAnimeId("tmdb", result.tmdbId, type, signal).catch(() => null);
-      if (!kitsuId && result.malId) kitsuId = await findKitsuAnimeId("mal", result.malId, type, signal).catch(() => null);
-      if (!kitsuId && result.anilistId) kitsuId = await findKitsuAnimeId("anilist", result.anilistId, type, signal).catch(() => null);
-      if (!kitsuId && result.anidbId) kitsuId = await findKitsuAnimeId("anidb", result.anidbId, type, signal).catch(() => null);
-      if (!kitsuId && result.tvdbId && type === "series") kitsuId = await findKitsuAnimeId("tvdb", result.tvdbId, type, signal).catch(() => null);
+      // Probe all available IDs together so one slow mapping source cannot
+      // prevent anime-native identifiers from being discovered in time.
+      const mappingSources = [
+        ["tmdb", result.tmdbId],
+        ["mal", result.malId],
+        ["anilist", result.anilistId],
+        ["anidb", result.anidbId],
+        ["tvdb", type === "series" ? result.tvdbId : null]
+      ].filter(([, id]) => id);
+      const mappingResults = await Promise.all(mappingSources.map(([source, id]) =>
+        findKitsuAnimeId(source, id, type, signal).catch(() => { lookupErrors++; return null; })
+      ));
+      const kitsuId = positiveId(result.kitsuId) || positiveId(imdbKitsuId) ||
+        mappingResults.find(id => positiveId(id)) || null;
 
       if (kitsuId) {
         result.kitsuId = kitsuId;
-        const mappings = await kitsuMappings(kitsuId, signal).catch(() => []);
+        let mappings = [];
+        try {
+          mappings = await kitsuMappings(kitsuId, signal);
+        } catch {
+          lookupErrors++;
+        }
         applyKitsuMappings(result, mappings, type);
         // Kitsu may have supplied the IMDb/TVDB crosswalk only after its
         // details request. Resolve TMDB from those newly discovered IDs too.
         if (!result.tmdbId && result.imdbId) {
-          result.tmdbId = await tmdbFind(result.imdbId, "imdb_id", type, signal).catch(() => null);
+          result.tmdbId = await tmdbFind(result.imdbId, "imdb_id", type, signal).catch(() => { lookupErrors++; return null; });
         }
         if (!result.tmdbId && result.tvdbId && type === "series") {
-          result.tmdbId = await tmdbFind(result.tvdbId, "tvdb_id", type, signal).catch(() => null);
+          result.tmdbId = await tmdbFind(result.tvdbId, "tvdb_id", type, signal).catch(() => { lookupErrors++; return null; });
         }
       }
 
@@ -309,7 +333,7 @@ export function createIdentifierResolver({
         (suppliedIds.imdbId && suppliedIds.tmdbId)
       );
       if (needsExternalIds) {
-        const ids = await tmdbExternalIds(result.tmdbId, type, signal).catch(() => ({}));
+        const ids = await tmdbExternalIds(result.tmdbId, type, signal).catch(() => { lookupErrors++; return {}; });
         if (result.imdbId && ids.imdbId && result.imdbId !== ids.imdbId) {
           // A TMDB crosswalk that names a different IMDb title is unsafe.
           // Quarantine the TMDB candidate instead of risking a wrong trailer.
@@ -326,9 +350,14 @@ export function createIdentifierResolver({
         stats.malIdsFound++;
         stats.lastOutcome = parsed.malId ? "already_has_mal_id" : "mal_id_resolved";
       } else {
-        stats.lastOutcome = "no_mal_mapping";
+        stats.lastOutcome = lookupErrors ? "lookup_incomplete_retryable" : "no_mal_mapping";
       }
-      cacheSet(inputKey, { ...result }, result.malId ? DAY_MS : 15 * 60 * 1000);
+      // A failed upstream crosswalk is not evidence that the title is not
+      // anime. Leave incomplete negative results uncached so the next request
+      // can retry instead of poisoning trailer discovery for fifteen minutes.
+      if (result.malId || !lookupErrors) {
+        cacheSet(inputKey, { ...result }, result.malId ? DAY_MS : 15 * 60 * 1000);
+      }
       return result;
     }
   };

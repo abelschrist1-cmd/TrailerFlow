@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { resolveTrailer } from "../src/matching/resolve.js";
 
-test("IMDb is tried before enriching an incoming TMDB ID, then TMDB fallback receives enriched identity", async () => {
+test("IMDb mapping and direct TMDB lookup run concurrently for a TMDB-only ID", async () => {
   const calls = [];
   const result = await resolveTrailer({
     parsed: {
@@ -24,5 +24,5 @@ test("IMDb is tried before enriching an incoming TMDB ID, then TMDB fallback rec
     } }
   });
   assert.equal(result.source, "TMDB");
-  assert.deepEqual(calls, ["enrichment", "IMDb:tt5323662", "TMDB:378064:tt5323662"]);
+  assert.deepEqual([...calls].sort(), ["IMDb:tt5323662", "TMDB:378064:null", "enrichment"]);
 });

@@ -413,3 +413,44 @@ test("TMDB movie metadata IDs resolve their exact IMDb ID through external_ids",
   assert.equal(calls.length, 1);
   assert.equal(resolver.getStats().tmdbExternalIdLookups, 1);
 });
+
+
+test("transient Kitsu mapping failures are not cached as non-anime results", async () => {
+  let mappingCalls = 0;
+  const resolver = createIdentifierResolver({
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      assert.equal(parsed.hostname, "kitsu.io");
+      assert.equal(parsed.pathname, "/api/edge/mappings");
+      mappingCalls++;
+      if (mappingCalls === 1) throw new Error("temporary Kitsu outage");
+      return { ok: true, json: async () => ({
+        data: [{
+          id: "attack-on-titan",
+          type: "mappings",
+          attributes: { externalSite: "imdb", externalId: "tt2560140" },
+          relationships: { item: { data: { id: "7442", type: "anime" } } }
+        }],
+        included: [
+          { id: "7442", type: "anime" },
+          { id: "mal", type: "mappings", attributes: {
+            externalSite: "myanimelist/anime", externalId: "16498"
+          } }
+        ]
+      }) };
+    }
+  });
+  const input = {
+    imdbId: "tt2560140", tmdbId: null, tvdbId: null, kitsuId: null,
+    malId: null, anilistId: null, anidbId: null
+  };
+
+  const first = await resolver.resolve(input, "series");
+  assert.equal(first.malId, null);
+  assert.equal(resolver.getStats().lastOutcome, "lookup_incomplete_retryable");
+
+  const second = await resolver.resolve(input, "series");
+  assert.equal(second.kitsuId, "7442");
+  assert.equal(second.malId, "16498");
+  assert.equal(mappingCalls, 2);
+});

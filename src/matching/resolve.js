@@ -1,7 +1,6 @@
 import { resolveWithDeadline } from "./provider-deadline.js";
 
 const BUDGET = Object.freeze({ imdb: 2500, ids: 1600, tmdb: 2300, tenrai: 900 });
-const MIN_TMDB_FALLBACK_BUDGET = 1500;
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 
 function sourceTitle(value, source) {
@@ -10,8 +9,6 @@ function sourceTitle(value, source) {
   return title.startsWith(prefix) ? title : prefix + " " + title;
 }
 function safeMessage(error) { return error instanceof Error ? error.message : String(error || "unknown provider error"); }
-function remaining(start, deadline, now) { return Math.max(0, deadline - Math.max(0, now() - start)); }
-function allocate(left, wanted, reserve = 0) { return Math.max(0, Math.min(wanted, left - reserve)); }
 function isPlayable(item) {
   if (!item || typeof item !== "object") return false;
   if (typeof item.ytId === "string" && YOUTUBE_ID.test(item.ytId)) return true;
@@ -41,93 +38,143 @@ function asStream(item, source) {
 function dedupeKey(stream) {
   return stream.ytId ? "yt:" + stream.ytId : stream.url ? "url:" + stream.url : null;
 }
+function mergeIdentifiers(current, incoming) {
+  if (!incoming || typeof incoming !== "object") return current;
+  const merged = { ...current, ...incoming };
+  for (const key of ["imdbId", "tmdbId", "tvdbId", "kitsuId", "malId", "anilistId", "anidbId"]) {
+    merged[key] = incoming[key] || current[key] || null;
+  }
+  if (Array.isArray(current.identityConflicts) || Array.isArray(incoming.identityConflicts)) {
+    merged.identityConflicts = [
+      ...(Array.isArray(current.identityConflicts) ? current.identityConflicts : []),
+      ...(Array.isArray(incoming.identityConflicts) ? incoming.identityConflicts : [])
+    ];
+  }
+  return merged;
+}
 
 /**
- * Return a short, ordered fallback pack: IMDb first, Tenrai for exact-mapped
- * anime only, then TMDB. One best candidate per provider prevents duplicate
- * clutter while allowing Nuvio to offer another source when playback fails.
+ * IMDb and TMDB are independent lookups and run concurrently. Exact ID
+ * enrichment runs alongside them; Tenrai starts as soon as a confirmed MAL
+ * identity is available. The final stream list remains IMDb, Tenrai, TMDB.
  */
 export async function resolveTrailer({
   parsed, type, imdbProvider, tmdbProvider,
   identifierResolver = null, tenraiProvider = null, deadlineMs = 5700, now = Date.now
 }) {
-  const started = now(), attempts = [], streams = [], seen = new Set(), ttls = [];
+  const attempts = [], streams = [], seen = new Set(), ttls = [];
   const scale = Math.min(1, Math.max(0, Number(deadlineMs) || 0) / 5700);
   const budgets = Object.fromEntries(Object.entries(BUDGET).map(([key, value]) => [key, Math.floor(value * scale)]));
   const finish = (source, cacheTtlSeconds, resultStreams) => ({ source, cacheTtlSeconds, streams: resultStreams, attempts });
   if (!["movie", "series"].includes(type) || !parsed || typeof parsed !== "object") return finish(null, 300, []);
 
+  let resolved = { ...parsed };
   const runProvider = async (label, provider, source, input, budget) => {
     if (!provider || budget <= 0) return [];
     const began = now();
     let results = [], error = null;
-    try { results = await resolveWithDeadline(provider, input, { defaultTimeoutMs: budget, deadlineMs: budget }); }
-    catch (caught) { error = caught; console.warn("[" + label + "] " + safeMessage(caught)); }
+    try {
+      results = await resolveWithDeadline(provider, input, {
+        defaultTimeoutMs: budget,
+        deadlineMs: budget
+      });
+    } catch (caught) {
+      error = caught;
+      console.warn("[" + label + "] " + safeMessage(caught));
+    }
     const playable = candidates(results, source);
-    attempts.push({ provider: label, durationMs: Math.max(0, now() - began), budgetMs: budget, outcome: outcome(error, results), candidateCount: playable.length });
+    attempts.push({
+      provider: label,
+      durationMs: Math.max(0, now() - began),
+      budgetMs: budget,
+      outcome: outcome(error, results),
+      candidateCount: playable.length
+    });
     return playable;
   };
 
-  let enriched = false;
-  let enrichmentPromise = null;
-  const enrich = () => {
-    if (enrichmentPromise) return enrichmentPromise;
-    if (enriched) return Promise.resolve();
-    enriched = true;
-    if (!identifierResolver || typeof identifierResolver.resolve !== "function") return Promise.resolve();
-    const budget = allocate(remaining(started, deadlineMs, now), budgets.ids);
-    if (!budget) return Promise.resolve();
+  let enrichmentPromise = Promise.resolve();
+  if (identifierResolver && typeof identifierResolver.resolve === "function") {
     const began = now();
     enrichmentPromise = (async () => {
       let error = null;
       try {
-        parsed = await resolveWithDeadline(
-          { timeoutMs: budget, resolve: value => identifierResolver.resolve(value, type, { signal: value.signal, timeoutMs: value.timeoutMs }) },
-          parsed, { defaultTimeoutMs: budget, deadlineMs: budget }
-        );
-      } catch (caught) { error = caught; console.warn("[ID enrichment] " + safeMessage(caught)); }
+        const budget = budgets.ids;
+        if (budget > 0) {
+          const result = await resolveWithDeadline(
+            {
+              timeoutMs: budget,
+              resolve: value => identifierResolver.resolve(value, type, {
+                signal: value.signal,
+                timeoutMs: value.timeoutMs
+              })
+            },
+            resolved,
+            { defaultTimeoutMs: budget, deadlineMs: budget }
+          );
+          resolved = mergeIdentifiers(resolved, result);
+        }
+      } catch (caught) {
+        error = caught;
+        console.warn("[ID enrichment] " + safeMessage(caught));
+      }
       attempts.push({
-        provider: "ID enrichment", durationMs: Math.max(0, now() - began), budgetMs: budget,
-        outcome: error ? "error" : "completed",
-        identifiers: { imdb: Boolean(parsed.imdbId), tmdb: Boolean(parsed.tmdbId), tvdb: Boolean(parsed.tvdbId), mal: Boolean(parsed.malId) },
-        identityConflicts: Array.isArray(parsed.identityConflicts) ? parsed.identityConflicts : []
+        provider: "ID enrichment",
+        durationMs: Math.max(0, now() - began),
+        budgetMs: budgets.ids,
+        outcome: error ? (/timeout|deadline|abort/i.test(safeMessage(error)) ? "timeout" : "error") : "completed",
+        identifiers: {
+          imdb: Boolean(resolved.imdbId),
+          tmdb: Boolean(resolved.tmdbId),
+          tvdb: Boolean(resolved.tvdbId),
+          mal: Boolean(resolved.malId)
+        },
+        identityConflicts: Array.isArray(resolved.identityConflicts) ? resolved.identityConflicts : []
       });
     })();
-    return enrichmentPromise;
-  };
+  }
 
-  if (parsed.imdbId) {
-    void enrich();
-  } else if (parsed.tmdbId && identifierResolver && typeof identifierResolver.resolveImdbId === "function") {
-    // Prioritize TMDB's exact external-ID endpoint so a TMDB-only Nuvio ID
-    // can still reach IMDb before slower anime crosswalk lookups complete.
-    const budget = allocate(remaining(started, deadlineMs, now), budgets.ids);
+  // A TMDB-only ID gets its exact external-ID lookup without blocking TMDB's
+  // own video lookup. Both requests can proceed at the same time.
+  let imdbMappingPromise = Promise.resolve();
+  if (!resolved.imdbId && resolved.tmdbId &&
+      identifierResolver && typeof identifierResolver.resolveImdbId === "function") {
     const began = now();
-    let error = null;
-    try {
-      if (budget > 0) {
-        parsed = await resolveWithDeadline(
-          { timeoutMs: budget, resolve: value => identifierResolver.resolveImdbId(value, type, { signal: value.signal, timeoutMs: value.timeoutMs }) },
-          parsed, { defaultTimeoutMs: budget, deadlineMs: budget }
-        );
+    imdbMappingPromise = (async () => {
+      let error = null;
+      try {
+        const budget = budgets.ids;
+        if (budget > 0) {
+          const result = await resolveWithDeadline(
+            {
+              timeoutMs: budget,
+              resolve: value => identifierResolver.resolveImdbId(value, type, {
+                signal: value.signal,
+                timeoutMs: value.timeoutMs
+              })
+            },
+            resolved,
+            { defaultTimeoutMs: budget, deadlineMs: budget }
+          );
+          resolved = mergeIdentifiers(resolved, result);
+        }
+      } catch (caught) {
+        error = caught;
+        console.warn("[TMDB→IMDb mapping] " + safeMessage(caught));
       }
-    } catch (caught) {
-      error = caught;
-      console.warn("[TMDB→IMDb mapping] " + safeMessage(caught));
-    }
-    attempts.push({
-      provider: "TMDB external IDs", durationMs: Math.max(0, now() - began), budgetMs: budget,
-      outcome: error ? "error" : parsed.imdbId ? "imdb_id_resolved" : "no_imdb_id",
-      identifiers: { imdb: Boolean(parsed.imdbId), tmdb: Boolean(parsed.tmdbId) }
-    });
-    // Defer broader anime crosswalks until after IMDb has had its primary attempt.
-  } else {
-    await enrich();
+      attempts.push({
+        provider: "TMDB external IDs",
+        durationMs: Math.max(0, now() - began),
+        budgetMs: budgets.ids,
+        outcome: error ? (/timeout|deadline|abort/i.test(safeMessage(error)) ? "timeout" : "error") :
+          resolved.imdbId ? "imdb_id_resolved" : "no_imdb_id",
+        identifiers: { imdb: Boolean(resolved.imdbId), tmdb: Boolean(resolved.tmdbId) }
+      });
+    })();
   }
 
   const appendProviderChoice = (items, source) => {
     if (!items.length) return;
-    // Keep the provider's first ranked playable result, not every search hit.
     const stream = asStream(items[0], source);
     const key = dedupeKey(stream);
     if (key && seen.has(key)) return;
@@ -137,45 +184,86 @@ export async function resolveTrailer({
     if (Number.isFinite(ttl) && ttl >= 0) ttls.push(ttl);
   };
 
-  // IMDb is always the primary source. Exact-ID enrichment runs alongside it.
-  if (parsed.imdbId && imdbProvider) {
-    const reserve = MIN_TMDB_FALLBACK_BUDGET + (parsed.malId ? budgets.tenrai : 0);
-    const budget = allocate(remaining(started, deadlineMs, now), budgets.imdb, reserve);
-    const imdbItems = await runProvider("IMDb", imdbProvider, "IMDb", { ...parsed, type }, budget);
-    if (imdbItems.length) {
-      // The IMDb provider has already ranked and filtered its candidates.
-      // Do not run them through the generic TMDB quality gate again: that
-      // gate intentionally requires resolution metadata, while valid IMDb
-      // YouTube trailers can arrive without it. The shared playable check
-      // above is sufficient to keep malformed IDs and unsafe URLs out.
-      const best = {
-        ...imdbItems[0],
-        name: imdbItems[0].name || "TrailerPlus · IMDb",
-        title: sourceTitle(imdbItems[0].title || "Official trailer", "IMDb")
-      };
-      appendProviderChoice([best], "IMDb");
+  // Start TMDB immediately whenever the incoming metadata has a usable ID.
+  let tmdbPromise = null;
+  let tmdbStartedWithTmdbId = null;
+  const startTmdb = (afterEnrichment = false) => {
+    if (tmdbPromise || !tmdbProvider) return tmdbPromise;
+    if (!afterEnrichment && !(resolved.tmdbId || resolved.imdbId || resolved.tvdbId)) return null;
+    tmdbStartedWithTmdbId = resolved.tmdbId || null;
+    tmdbPromise = runProvider("TMDB", tmdbProvider, "TMDB", { ...resolved, type }, budgets.tmdb);
+    return tmdbPromise;
+  };
+  startTmdb();
+
+  // IMDb waits only for exact TMDB→IMDb mapping when that is the only input.
+  // Full enrichment proceeds independently and does not hold up the primary lookup.
+  const imdbPromise = (async () => {
+    await imdbMappingPromise;
+    if (!resolved.imdbId && !parsed.imdbId) await enrichmentPromise;
+    startTmdb();
+    if (!resolved.imdbId || !imdbProvider) return [];
+    return runProvider("IMDb", imdbProvider, "IMDb", { ...resolved, type }, budgets.imdb);
+  })();
+
+  const tmdbAfterEnrichment = (async () => {
+    if (!tmdbPromise) {
+      await enrichmentPromise;
+      return startTmdb(true) || [];
     }
-  }
 
-  if (parsed.imdbId || parsed.tmdbId) await enrich();
+    const initialItems = await tmdbPromise;
+    await enrichmentPromise;
+    const discoveredNewTmdbId = Boolean(
+      resolved.tmdbId && resolved.tmdbId !== tmdbStartedWithTmdbId
+    );
+    if (!discoveredNewTmdbId || !tmdbProvider) return initialItems;
 
-  // Tenrai is included only when exact identity enrichment confirms anime.
-  if (parsed.malId && tenraiProvider) {
-    const budget = allocate(remaining(started, deadlineMs, now), budgets.tenrai, MIN_TMDB_FALLBACK_BUDGET);
-    const tenraiItems = await runProvider("Tenrai anime", tenraiProvider, "Tenrai", { ...parsed, type }, budget);
-    appendProviderChoice(tenraiItems, "Tenrai");
-  }
+    // An IMDb/TVDB lookup can miss even when an exact Kitsu crosswalk later
+    // supplies the canonical TMDB ID. Retry only when the first pass has no
+    // verified HD candidate and enrichment discovered a different TMDB ID.
+    const initialVerifiedHeight = initialItems.reduce((best, item) =>
+      item.qualityVerified === true ? Math.max(best, Number(item.height) || 0) : best, 0);
+    if (initialVerifiedHeight >= 720) return initialItems;
 
-  // Always attempt TMDB last, even when IMDb or Tenrai already supplied a
-  // candidate. This is the final independent fallback in the Nuvio stream list.
-  const tmdbBudget = allocate(remaining(started, deadlineMs, now), budgets.tmdb);
-  const tmdbItems = await runProvider("TMDB", tmdbProvider, "TMDB", { ...parsed, type }, tmdbBudget);
+    const enrichedItems = await runProvider(
+      "TMDB enriched fallback", tmdbProvider, "TMDB", { ...resolved, type }, budgets.tmdb
+    );
+    const enrichedVerifiedHeight = enrichedItems.reduce((best, item) =>
+      item.qualityVerified === true ? Math.max(best, Number(item.height) || 0) : best, 0);
+    return enrichedVerifiedHeight > initialVerifiedHeight || !initialItems.length
+      ? enrichedItems.length ? enrichedItems : initialItems
+      : initialItems;
+  })();
+
+  // Tenrai is gated by a confirmed MAL ID, never by title guessing.
+  const tenraiPromise = (async () => {
+    if (!resolved.malId) await enrichmentPromise;
+    if (!resolved.malId || !tenraiProvider) return [];
+    return runProvider("Tenrai anime", tenraiProvider, "Tenrai", { ...resolved, type }, budgets.tenrai);
+  })();
+
+  const [imdbItems, tenraiItems, tmdbItems] = await Promise.all([
+    imdbPromise,
+    tenraiPromise,
+    tmdbAfterEnrichment
+  ]);
+  // Preserve a stable user-facing provider order regardless of completion order.
+  appendProviderChoice(imdbItems, "IMDb");
+  appendProviderChoice(tenraiItems, "Tenrai");
   appendProviderChoice(tmdbItems, "TMDB");
 
+  const order = new Map([
+    ["ID enrichment", 0], ["TMDB external IDs", 1], ["IMDb", 2], ["Tenrai anime", 3], ["TMDB", 4]
+  ]);
+  attempts.sort((a, b) => (order.get(a.provider) ?? 99) - (order.get(b.provider) ?? 99));
+
   if (!streams.length) return finish(null, 45, []);
-  // The shortest provider TTL bounds the whole cached fallback pack, ensuring
-  // no signed direct URL outlives its safe cache window.
   const ttl = ttls.length ? Math.min(...ttls) : 300;
-  return finish(streams[0].name.includes("IMDb") ? "IMDb" : streams[0].name.includes("Tenrai") ? "Tenrai" : "TMDB",
-    Math.max(0, ttl), streams.slice(0, 3));
+  return finish(
+    streams[0].name.includes("IMDb") ? "IMDb" :
+      streams[0].name.includes("Tenrai") ? "Tenrai" : "TMDB",
+    Math.max(0, ttl),
+    streams.slice(0, 3)
+  );
 }
