@@ -106,7 +106,7 @@ test("IMDb ID enrichment starts concurrently and completes before anime fallback
     tenraiProvider: { resolve: async ({ malId }) => { calls.push("Tenrai:" + malId); return []; } },
     tmdbProvider: { resolve: empty }
   });
-  assert.deepEqual(calls, ["IDs", "IMDb", "Tenrai:16498", "TMDB"]);
+  assert.deepEqual(calls, ["IDs", "IMDb", "Tenrai:16498"]);
 });
 
 test("direct external IDs are enriched once and retain the full IMDb fallback budget", async () => {
@@ -193,7 +193,7 @@ test("an unavailable IMDb result continues through exact anime mapping, Tenrai, 
 test("successful providers are returned as ordered IMDb, Tenrai, and TMDB choices", async () => {
   const result = await resolveTrailer({
     parsed: ids(), type: "series",
-    imdbProvider: { resolve: async () => [{ source: "IMDb", ytId: "aaaaaaaaaaa", title: "IMDb official" }] },
+    imdbProvider: { resolve: async () => [{ source: "IMDb", ytId: "aaaaaaaaaaa", title: "IMDb official", height: 1080, qualityVerified: true }] },
     identifierResolver: { resolve: async value => ({ ...value, malId: "16498" }) },
     tenraiProvider: { resolve: async () => [{ source: "Tenrai", ytId: "bbbbbbbbbbb", title: "Tenrai anime" }] },
     tmdbProvider: { resolve: async () => [{ source: "TMDB", ytId: "ccccccccccc", title: "TMDB official" }] }
@@ -206,7 +206,7 @@ test("successful providers are returned as ordered IMDb, Tenrai, and TMDB choice
 test("duplicate trailer IDs across providers are returned only once", async () => {
   const result = await resolveTrailer({
     parsed: ids(), type: "series",
-    imdbProvider: { resolve: async () => [{ source: "IMDb", ytId: "aaaaaaaaaaa" }] },
+    imdbProvider: { resolve: async () => [{ source: "IMDb", ytId: "aaaaaaaaaaa", height: 1080, qualityVerified: true }] },
     identifierResolver: { resolve: async value => ({ ...value, malId: "16498" }) },
     tenraiProvider: { resolve: async () => [{ source: "Tenrai", ytId: "aaaaaaaaaaa" }] },
     tmdbProvider: { resolve: async () => [{ source: "TMDB", ytId: "ccccccccccc" }] }
