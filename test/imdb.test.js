@@ -45,8 +45,11 @@ test("GraphQL operation errors remain pending so the public-page fallback can ru
   assert.deepEqual(parseImdbGraphql({errors:[{message:"field unavailable"}]}), {status:"pending"});
 });
 
-test("GraphQL video without playback encodings falls through to title-page lookup", () => {
-  assert.equal(parseImdbGraphql({data:{title:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[]}}]}}}}).status,"pending");
+test("GraphQL retains video IDs even when playback encodings are omitted", () => {
+  const result = parseImdbGraphql({data:{title:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[]}}]}}}});
+  assert.equal(result.status,"found");
+  assert.equal(result.video.id,"vi123456789");
+  assert.deepEqual(result.video.encodings,[]);
 });
 
 test("height labels cover IMDb definitions", () => {
@@ -145,15 +148,17 @@ test("IMDb refusal triggers backoff and immediately yields to TMDB without HTML 
   assert.equal(calls.length,1);
   assert.ok(isImdbGraphqlRequest(calls[0]));
 });
-test("IMDb video-page fallback is used when the title page exposes only a video id", async () => {
+test("IMDb hydrates GraphQL video IDs directly through their video pages", async () => {
   const titleHtml = '<script id="__NEXT_DATA__">' + JSON.stringify({
     props:{pageProps:{aboveTheFoldData:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[]}}]}}}}
   }) + '</script>';
   const videoHtml = '<script id="__NEXT_DATA__">' + JSON.stringify({
     props:{pageProps:{videoPlaybackData:{video:{id:"vi123456789",playbackURLs:[enc("DEF_1080p")]}}}}
   }) + '</script>';
+  const calls = [];
   const fetchImpl = async (url) => {
     const value = String(url);
+    calls.push(value);
     if (isImdbGraphqlRequest(value)) return {ok:true,status:200,json:async()=>({data:{title:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[]}}]}}}})};
     if (value.includes("/title/tt1234567/")) return {ok:true,status:200,text:async()=>titleHtml};
     if (value.includes("/video/vi123456789/")) return {ok:true,status:200,text:async()=>videoHtml};
@@ -163,6 +168,9 @@ test("IMDb video-page fallback is used when the title page exposes only a video 
   const result = await provider.resolve({imdbId:"tt1234567"});
   assert.equal(result[0].source,"IMDb");
   assert.match(result[0].url,/1080p\.mp4$/);
+  assert.ok(calls.some(url => url.includes("/video/vi123456789/")));
+  assert.equal(calls.some(url => url.includes("/title/tt1234567/")), false,
+    "a playback URL should be recovered without requiring the title page");
 });
 
 test("IMDb signed URL expiry supports path-style expiry markers", () => {
