@@ -222,8 +222,8 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     assert.equal(status.providerHealth.tenrai.lastOutcome, "not_requested");
     assert.equal(status.resolutionPolicy.tenraiAnimeRejectsConfirmedHeightAtOrBelow, 480);
     assert.equal(status.resolutionPolicy.tenraiAnimeAllowsUnknownResolution, true);
-    assert.equal(status.resolutionPolicy.maxStreamsPerRequest, 1);
-    assert.equal(status.resolutionPolicy.mixesProviders, false);
+    assert.equal(status.resolutionPolicy.maxStreamsPerRequest, 3);
+    assert.equal(status.resolutionPolicy.mixesProviders, true);
     assert.equal(status.resolutionPolicy.imdbPreferredVerifiedHeight, 1080);
     assert.equal(status.resolutionPolicy.imdbAllowsUnknownResolution, true);
     assert.equal(status.resolutionPolicy.tmdbAllowsUnknownResolution, true);
