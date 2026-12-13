@@ -68,7 +68,9 @@ function findPrimaryVideos(value) {
 }
 
 export function parseImdbGraphql(payload) {
-  if (payload?.errors?.length) return { status: "pending", refused: true };
+  // GraphQL operation errors can indicate schema drift, not an access refusal.
+  // HTTP 401/403/429 are classified separately by requestJson().
+  if (payload?.errors?.length) return { status: "pending" };
   const edges = payload?.data?.title?.primaryVideos?.edges;
   if (!Array.isArray(edges)) return { status: "pending" };
   if (edges.length === 0) return { status: "missing" };
@@ -155,6 +157,13 @@ export function cacheLifetimeForUrl(url, now = Date.now(), fallbackSeconds = 180
   const expiresAt = expiryFromUrl(url);
   if (!expiresAt) return fallbackSeconds;
   return Math.max(0, Math.min(fallbackSeconds, Math.floor((expiresAt - now - 15 * 60_000) / 1000)));
+}
+
+// A short cache lifetime does not make a still-valid signed URL unplayable.
+// Keep a small playback safety margin, while letting the HTTP layer skip caching it.
+function playbackUrlIsFresh(url, now = Date.now(), safetyMarginMs = 30_000) {
+  const expiresAt = expiryFromUrl(url);
+  return !expiresAt || expiresAt > now + safetyMarginMs;
 }
 
 function createBackoff(now = Date.now) {
@@ -372,14 +381,18 @@ export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = 
       const candidates = result.videos || (result.video ? [result.video] : []);
       const evaluate = async (video) => {
         let selected = await selectPlayback(video, fetchImpl, signal);
-        let ttl = selected ? cacheLifetimeForUrl(selected.url, now(), 1800) : 0;
-        return { video, selected, ttl };
+        const checkedAt = now();
+        let ttl = selected ? cacheLifetimeForUrl(selected.url, checkedAt, 1800) : 0;
+        return { video, selected, ttl, playable: Boolean(selected && playbackUrlIsFresh(selected.url, checkedAt)) };
       };
       let evaluated = await Promise.all(candidates.slice(0, 3).map(evaluate));
 
       // If the GraphQL candidates did not produce any usable HD rendition,
       // re-check the public title page once; it can expose a different video set.
-      if (!usedTitlePage && !evaluated.some(item => item.selected && item.ttl >= 60 && item.selected.height >= 1080)) {
+      // Do not sacrifice a valid HD or unknown-resolution candidate to an
+      // optional page re-check. That secondary request can consume the whole
+      // addon deadline and turn an otherwise playable result into an empty one.
+      if (!usedTitlePage && !evaluated.some(item => item.selected && item.playable)) {
         try {
           const pageResult = await lookupTitlePage(imdbId, signal);
           usedTitlePage = true;
@@ -395,7 +408,7 @@ export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = 
 
       const unique = new Map();
       for (const item of evaluated) {
-        if (!item.selected || item.ttl < 60 || (item.selected.height > 0 && item.selected.height < 720)) continue;
+        if (!item.selected || !item.playable || (item.selected.height > 0 && item.selected.height < 720)) continue;
         const key = item.selected.url;
         const previous = unique.get(key);
         if (!previous || item.selected.height > previous.selected.height) unique.set(key, item);
