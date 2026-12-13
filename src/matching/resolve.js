@@ -121,9 +121,7 @@ export async function resolveTrailer({
       outcome: error ? "error" : parsed.imdbId ? "imdb_id_resolved" : "no_imdb_id",
       identifiers: { imdb: Boolean(parsed.imdbId), tmdb: Boolean(parsed.tmdbId) }
     });
-    // Continue anime and other exact-ID enrichment in the background while
-    // IMDb starts with the newly recovered ID.
-    void enrich();
+    // Defer broader anime crosswalks until after IMDb has had its primary attempt.
   } else {
     await enrich();
   }
