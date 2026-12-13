@@ -63,12 +63,13 @@ export async function resolveTrailer({
   identifierResolver = null, tenraiProvider = null, deadlineMs = 5700, now = Date.now
 }) {
   const attempts = [], streams = [], seen = new Set(), ttls = [];
+  let resolved = parsed && typeof parsed === "object" ? { ...parsed } : null;
   const scale = Math.min(1, Math.max(0, Number(deadlineMs) || 0) / 5700);
   const budgets = Object.fromEntries(Object.entries(BUDGET).map(([key, value]) => [key, Math.floor(value * scale)]));
-  const finish = (source, cacheTtlSeconds, resultStreams) => ({ source, cacheTtlSeconds, streams: resultStreams, attempts });
+  const finish = (source, cacheTtlSeconds, resultStreams) => ({ source, cacheTtlSeconds, streams: resultStreams, attempts, identifiers: resolved ? { ...resolved } : null });
   if (!["movie", "series"].includes(type) || !parsed || typeof parsed !== "object") return finish(null, 300, []);
 
-  let resolved = { ...parsed };
+  resolved = { ...parsed };
   const runProvider = async (label, provider, source, input, budget) => {
     if (!provider || budget <= 0) return [];
     const began = now();

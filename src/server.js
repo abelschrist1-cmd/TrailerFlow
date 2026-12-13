@@ -1,4 +1,5 @@
 import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join, resolve } from "node:path";
@@ -81,7 +82,7 @@ export function createTrailerFlowServer({
   // factory prevents test servers (and any future embedded instances) from
   // leaking provider history into one another.
   const recentResolutionDiagnostics = [];
-  function recordResolutionDiagnostic({ type, source, streams, cached = false, attempts = [] }) {
+  function recordResolutionDiagnostic({ requestId, requestedId, identifiers, type, source, streams, cached = false, attempts = [], durationMs = null }) {
     const stream = Array.isArray(streams) ? streams[0] : null;
     const streamList = Array.isArray(streams) ? streams : [];
     const title = String(stream?.title || "No playable trailer returned").slice(0, 240);
@@ -93,6 +94,20 @@ export function createTrailerFlowServer({
         : { status: "not_reported", height: null };
     recentResolutionDiagnostics.unshift({
       timestamp: new Date().toISOString(),
+      requestId,
+      requestedId,
+      identifiers: identifiers ? {
+        imdbId: identifiers.imdbId || null,
+        tmdbId: identifiers.tmdbId || null,
+        tvdbId: identifiers.tvdbId || null,
+        kitsuId: identifiers.kitsuId || null,
+        malId: identifiers.malId || null,
+        anilistId: identifiers.anilistId || null,
+        anidbId: identifiers.anidbId || null,
+        season: identifiers.season ?? null,
+        episode: identifiers.episode ?? null
+      } : null,
+      durationMs,
       type,
       provider: source || (stream?.name || "").replace(/^.*?·\s*/, "") || "none",
       title,
@@ -261,7 +276,7 @@ export function createTrailerFlowServer({
 
       if (url.pathname === "/api/diagnostics") return sendJson(res, {
         ok: true,
-        description: "Recent TrailerPlus provider selections. Quality inspection describes the selected trailer only.",
+        description: "Recent TrailerPlus stream resolutions with request IDs, requested identifiers, provider attempts, cache status, and selected-trailer quality inspection. Titles are not supplied by the Stremio stream protocol."
         recentResolutions: recentResolutionDiagnostics
       }, 0, 200, "no-store");
 
@@ -323,6 +338,8 @@ export function createTrailerFlowServer({
         return res.end("Not found");
       }
 
+      const requestStartedAt = performance.now();
+      const requestId = randomUUID();
       const type = parts[2];
       const encodedId = parts[3].slice(0, -5);
       let parsed;
@@ -334,7 +351,18 @@ export function createTrailerFlowServer({
 
       // Nuvio expects the standard stream envelope. Invalid IDs are a clean
       // empty result, not an exception or an HTML error page.
-      if (!parsed) return sendJson(res, { streams: [] }, 60, 200, null, true);
+      if (!parsed) {
+        recordResolutionDiagnostic({ requestId, requestedId: encodedId.slice(0, 128), identifiers: null, type, source: null, streams: [], durationMs: Math.round(performance.now() - requestStartedAt) });
+        return sendJson(res, { streams: [] }, 60, 200, null, true);
+      }
+      const requestedBaseId = parsed.imdbId ||
+        (parsed.tmdbId ? "tmdb:" + parsed.tmdbId :
+          parsed.tvdbId ? "tvdb:" + parsed.tvdbId :
+            parsed.kitsuId ? "kitsu:" + parsed.kitsuId :
+              parsed.malId ? "mal:" + parsed.malId :
+                parsed.anilistId ? "anilist:" + parsed.anilistId : "anidb:" + parsed.anidbId);
+      const requestedId = requestedBaseId +
+        (parsed.season !== null && parsed.episode !== null ? ":" + parsed.season + ":" + parsed.episode : "");
 
       const sourceId = parsed.imdbId || (parsed.tmdbId ? "tmdb:" + parsed.tmdbId :
         parsed.tvdbId ? "tvdb:" + parsed.tvdbId :
@@ -354,10 +382,14 @@ export function createTrailerFlowServer({
       if (cached !== undefined) {
         const remainingTtl = cachedEntry?.ttlSeconds;
         recordResolutionDiagnostic({
+          requestId,
+          requestedId,
+          identifiers: parsed,
           type,
           source: null,
           streams: cached,
-          cached: true
+          cached: true,
+          durationMs: Math.round(performance.now() - requestStartedAt)
         });
         return sendJson(res, { streams: cached },
           Number.isFinite(remainingTtl) ? Math.min(300, remainingTtl) : 300,
@@ -377,7 +409,7 @@ export function createTrailerFlowServer({
           deadlineMs: appConfig.resolutionTimeoutMs
         });
         const streams = Array.isArray(result?.streams) ? result.streams : [];
-        recordResolutionDiagnostic({ type, source: result?.source || null, streams, attempts: result?.attempts || [] });
+        recordResolutionDiagnostic({ requestId, requestedId, identifiers: result?.identifiers || parsed, type, source: result?.source || null, streams, attempts: result?.attempts || [], durationMs: Math.round(performance.now() - requestStartedAt) });
         const requestedTtl = Number(result?.cacheTtlSeconds);
         const cacheTtl = streams.length
           ? (Number.isFinite(requestedTtl)

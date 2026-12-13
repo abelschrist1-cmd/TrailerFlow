@@ -545,3 +545,38 @@ test("AIOMetadata IMDb-only Apothecary Diaries request reaches Tenrai through TM
   assert.ok(tmdbFindIndex >= 0 && animeCrosswalkIndex > tmdbFindIndex,
     "TMDB ID translation must happen before the anime-only Kitsu crosswalk");
 });
+
+
+test("request-correlated diagnostics expose the incoming and enriched identifiers", async () => {
+  const identifierResolver = {
+    resolve: async parsed => ({ ...parsed, tmdbId: "12345", tvdbId: "67890" })
+  };
+  const tmdbProvider = {
+    resolve: async () => [{
+      source: "TMDB",
+      name: "TrailerPlus · TMDB",
+      title: "Official Trailer · resolution unverified",
+      ytId: "abcdefghijk"
+    }]
+  };
+  await withServer({
+    identifierResolver,
+    imdbProvider: { timeoutMs: 100, resolve: async () => [] },
+    tmdbProvider
+  }, async base => {
+    const response = await fetch(base + "/stream/movie/tt1234567.json");
+    assert.equal(response.status, 200);
+    const diagnostics = await (await fetch(base + "/api/diagnostics", { cache: "no-store" })).json();
+    const entry = diagnostics.recentResolutions[0];
+    assert.match(entry.requestId, /^[0-9a-f-]{36}$/i);
+    assert.equal(entry.requestedId, "tt1234567");
+    assert.equal(entry.type, "movie");
+    assert.equal(entry.identifiers.imdbId, "tt1234567");
+    assert.equal(entry.identifiers.tmdbId, "12345");
+    assert.equal(entry.identifiers.tvdbId, "67890");
+    assert.equal(entry.cached, false);
+    assert.equal(entry.outcome, "trailer_choices_returned");
+    assert.ok(Number.isFinite(entry.durationMs));
+    assert.ok(entry.attempts.some(attempt => attempt.provider === "ID enrichment"));
+  });
+});
