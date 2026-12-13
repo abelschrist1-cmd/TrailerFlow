@@ -372,6 +372,43 @@ test("near-expiry IMDb URLs are returned without caching", async () => {
   assert.equal(calls, 2, "short-lived signed URLs must not enter the server cache");
 });
 
+test("cached signed stream headers use remaining TTL and diagnostics normalize provider name", async () => {
+  let now = 1000;
+  let calls = 0;
+  const cacheStore = new MemoryCache(600, 20, () => now);
+  const imdbProvider = {
+    timeoutMs: 100,
+    resolve: async () => {
+      calls++;
+      return [{
+        source: "IMDb",
+        name: "TrailerPlus · IMDb",
+        title: "IMDb · 1080p verified",
+        url: "https://imdb-video.media-imdb.com/trailer.mp4",
+        height: 1080,
+        qualityVerified: true,
+        resolutionVerified: true,
+        cacheTtlSeconds: 10
+      }];
+    }
+  };
+  await withServer({ cacheStore, imdbProvider }, async base => {
+    const first = await fetch(base + "/stream/movie/tt1234567.json");
+    assert.equal(first.headers.get("cache-control"), "public, max-age=10");
+    await first.json();
+
+    now += 6500;
+    const second = await fetch(base + "/stream/movie/tt1234567.json");
+    assert.equal(second.headers.get("cache-control"), "public, max-age=3");
+    await second.json();
+
+    const diagnostics = await (await fetch(base + "/api/diagnostics")).json();
+    assert.equal(diagnostics.recentResolutions[0].provider, "IMDb");
+    assert.equal(diagnostics.recentResolutions[0].cached, true);
+  });
+  assert.equal(calls, 1, "the second request should use the existing server cache entry");
+});
+
 test("provider diagnostics expose the selected source and YouTube inspection outcome", async () => {
   const imdbProvider = {
     timeoutMs: 100,
