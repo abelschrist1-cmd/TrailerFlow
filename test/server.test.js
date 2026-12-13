@@ -343,6 +343,35 @@ test("AIOMetadata IMDb-only requests fall back to TMDB using the enriched exact 
   assert.equal(tmdbRequest.tvdbId, "81189");
 });
 
+test("near-expiry IMDb URLs are returned without caching", async () => {
+  let calls = 0;
+  const imdbProvider = {
+    timeoutMs: 100,
+    resolve: async () => {
+      calls++;
+      return [{
+        source: "IMDb",
+        name: "TrailerPlus · IMDb",
+        title: "IMDb · 1080p verified",
+        url: "https://imdb-video.media-imdb.com/trailer.mp4",
+        height: 1080,
+        qualityVerified: true,
+        resolutionVerified: true,
+        cacheTtlSeconds: 0
+      }];
+    }
+  };
+  await withServer({ imdbProvider }, async base => {
+    const first = await fetch(base + "/stream/movie/tt1234567.json");
+    assert.equal(first.headers.get("cache-control"), "no-store");
+    assert.equal((await first.json()).streams.length, 1);
+    const second = await fetch(base + "/stream/movie/tt1234567.json");
+    assert.equal(second.headers.get("cache-control"), "no-store");
+    assert.equal((await second.json()).streams.length, 1);
+  });
+  assert.equal(calls, 2, "short-lived signed URLs must not enter the server cache");
+});
+
 test("provider diagnostics expose the selected source and YouTube inspection outcome", async () => {
   const imdbProvider = {
     timeoutMs: 100,
