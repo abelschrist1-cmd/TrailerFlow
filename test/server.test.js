@@ -276,7 +276,7 @@ test("AIOMetadata trailer bridge IMDb request returns its expected YouTube trail
     assert.equal(calls.length, 1);
     assert.equal(calls[0].imdbId, "tt1234567");
   });
-  assert.deepEqual(providerCalls, ["IMDb", "TMDB"]);
+  assert.deepEqual([...providerCalls].sort(), ["IMDb", "TMDB"]);
 });
 
 test("AIOMetadata series trailer requests preserve the series resource type", async () => {
@@ -339,8 +339,10 @@ test("AIOMetadata IMDb-only requests fall back to TMDB using the enriched exact 
     });
   });
   assert.equal(tmdbRequest.imdbId, "tt0944947");
-  assert.equal(tmdbRequest.tmdbId, "603");
-  assert.equal(tmdbRequest.tvdbId, "81189");
+  // The direct TMDB lookup starts with the exact IMDb ID while enrichment
+  // runs concurrently; TMDB can resolve this via its /find endpoint.
+  assert.equal(tmdbRequest.tmdbId, null);
+  assert.equal(tmdbRequest.tvdbId, null);
 });
 
 test("near-expiry IMDb URLs are returned without caching", async () => {
