@@ -176,7 +176,7 @@ test("episode video absence falls back to season trailers and then series traile
 });
 
 
-test("TMDB bounds YouTube preflight to the ranked candidate set under load", async () => {
+test("TMDB bounds YouTube preflight to the first three ranked candidates under load", async () => {
   const inspected = [];
   const fetchImpl = async () => ({ ok: true, json: async () => ({ results: [
     { site: "YouTube", key: "abcdefghijk", type: "Trailer", name: "4K Official Trailer" },
@@ -191,12 +191,12 @@ test("TMDB bounds YouTube preflight to the ranked candidate set under load", asy
     inspectYoutube: async id => { inspected.push(id); return null; }
   });
   const result = await provider.resolve({ tmdbId: "603", type: "movie" });
-  assert.equal(inspected.length, 5);
-  assert.equal(result.length, 5, "valid candidates remain eligible as unknown-resolution fallbacks");
+  assert.equal(inspected.length, 3);
+  assert.equal(result.length, 5, "uninspected candidates remain eligible as unknown-resolution fallbacks");
 });
 
 
-test("TMDB inspects all ranked candidates with at most three concurrent verifier calls", async () => {
+test("TMDB inspects only its first three ranked candidates concurrently", async () => {
   let active = 0;
   let peak = 0;
   const inspected = [];
@@ -220,11 +220,33 @@ test("TMDB inspects all ranked candidates with at most three concurrent verifier
     }
   });
   const result = await provider.resolve({ tmdbId: "603", type: "movie" });
-  assert.equal(inspected.length, 5, "every ranked candidate must be checked");
+  assert.equal(inspected.length, 3, "the verification fan-out must fit the addon deadline");
   assert.ok(peak <= 3, "verifier fan-out must remain capped at three");
-  assert.equal(result.length, 5, "unknown uploader candidates remain eligible");
+  assert.equal(result.length, 5, "uninspected candidates remain eligible as unknown fallbacks");
 });
 
+
+test("TMDB keeps later candidates when the inspected top three are unusable", async () => {
+  const inspected = [];
+  const fetchImpl = async () => ({ ok: true, json: async () => ({ results: [
+    { site: "YouTube", key: "abcdefghijk", type: "Trailer", name: "4K Official Trailer" },
+    { site: "YouTube", key: "lmnopqrstuv", type: "Trailer", name: "1080p Official Trailer" },
+    { site: "YouTube", key: "mnopqrstuvw", type: "Trailer", name: "720p Official Trailer" },
+    { site: "YouTube", key: "opqrstuvwxy", type: "Trailer", name: "Official Trailer" }
+  ] }) });
+  const provider = createTmdbProvider({
+    apiKey: "test-key",
+    fetchImpl,
+    inspectYoutube: async id => {
+      inspected.push(id);
+      return { available: false, height: 0 };
+    }
+  });
+  const result = await provider.resolve({ tmdbId: "603", type: "movie" });
+  assert.equal(inspected.length, 3);
+  assert.deepEqual(result.map(item => item.ytId), ["opqrstuvwxy"]);
+  assert.equal(result[0].resolutionVerified, false);
+});
 
 test("TMDB excludes a trailer only when YouTube verifies the uploader as KinoCheck", async () => {
   const fetchImpl = async () => ({ ok: true, json: async () => ({ results: [

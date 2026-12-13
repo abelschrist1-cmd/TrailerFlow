@@ -90,6 +90,23 @@ test("Tenrai falls back to original-language trailer when English candidates fai
   assert.equal(provider.getStats().lastOutcome, "selected_original_language_fallback");
 });
 
+test("Tenrai returns an unverified candidate when inspection exceeds its short budget", async () => {
+  const started = Date.now();
+  const provider = createTenraiProvider({
+    timeoutMs: 1800,
+    fetchImpl: async () => ({ ok: true, json: async () => ({ data: { promo: [
+      { trailer: { youtube_id: "abcdefghijk", title: "Official Trailer" } },
+      { trailer: { youtube_id: "lmnopqrstuv", title: "Official Trailer" } }
+    ] } }) }),
+    inspectYoutube: async () => new Promise(() => {})
+  });
+  const result = await provider.resolve({ malId: "7", timeoutMs: 900 });
+  assert.equal(result.length, 1);
+  assert.equal(result[0].qualityVerified, false);
+  assert.equal(result[0].resolutionVerified, false);
+  assert.ok(Date.now() - started < 850, "best-effort checks must not starve the final fallback");
+});
+
 test("Tenrai does not mistake Japanese titles for English audio", async () => {
   const provider = createTenraiProvider({
     fetchImpl: async () => ({ ok: true, json: async () => ({ data: { promo: [
@@ -113,7 +130,7 @@ test("Tenrai ignores music videos and malformed YouTube IDs", async () => {
   assert.deepEqual(await provider.resolve({ malId: "4" }), []);
 });
 
-test("Tenrai limits preflight fan-out while retaining unknown candidates", async () => {
+test("Tenrai bounds preflight and retains the remaining unknown candidates", async () => {
   const inspected = [];
   const promo = Array.from({ length: 6 }, (_, index) => ({
     trailer: { youtube_id: [
@@ -126,7 +143,7 @@ test("Tenrai limits preflight fan-out while retaining unknown candidates", async
     inspectYoutube: async id => { inspected.push(id); return null; }
   });
   const result = await provider.resolve({ malId: "123" });
-  assert.equal(inspected.length, 4);
+  assert.equal(inspected.length, 3);
   assert.equal(result.length, 1);
   assert.equal(result[0].qualityVerified, false);
 });

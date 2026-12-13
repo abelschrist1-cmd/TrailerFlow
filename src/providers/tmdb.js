@@ -91,13 +91,17 @@ async function toStreams(videos, inspectYoutube, signal) {
   // Inspect the complete, capped candidate set without creating a burst of
   // twelve simultaneous upstream requests. Three workers preserve coverage
   // while keeping latency, sockets, and upstream load predictable.
-  const checks = new Array(ranked.length);
+  // Three inspections fit inside the addon fallback window. Remaining
+  // ranked IDs stay eligible as unverified YouTube streams: Nuvio resolves
+  // actual playback on the viewer's device.
+  const inspectionTargets = ranked.slice(0, 3);
+  const checks = new Array(inspectionTargets.length);
   let nextIndex = 0;
-  const workerCount = Math.min(3, ranked.length);
+  const workerCount = Math.min(3, inspectionTargets.length);
   await Promise.all(Array.from({ length: workerCount }, async () => {
-    while (nextIndex < ranked.length) {
+    while (nextIndex < inspectionTargets.length) {
       const index = nextIndex++;
-      const video = ranked[index];
+      const video = inspectionTargets[index];
       try { checks[index] = [video.key, await inspectYoutube(video.key, { signal })]; }
       catch { checks[index] = [video.key, null]; }
     }

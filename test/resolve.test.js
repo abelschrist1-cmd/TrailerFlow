@@ -25,6 +25,25 @@ test("IMDb is always attempted first and wins with a playable direct file", asyn
   assert.match(result.streams[0].url, /^https:\/\//);
 });
 
+test("IMDb cache TTL zero is preserved for near-expiry signed playback", async () => {
+  const result = await resolveTrailer({
+    parsed: ids(), type: "movie",
+    imdbProvider: { resolve: async () => [{
+      source: "IMDb",
+      url: "https://imdb-video.media-imdb.com/trailer.mp4?Expires=1800000300",
+      title: "1080p verified",
+      height: 1080,
+      qualityVerified: true,
+      resolutionVerified: true,
+      cacheTtlSeconds: 0
+    }] },
+    tmdbProvider: { resolve: empty }
+  });
+  assert.equal(result.source, "IMDb");
+  assert.equal(result.cacheTtlSeconds, 0);
+  assert.equal(result.streams.length, 1);
+});
+
 test("regular titles use IMDb then TMDB", async () => {
   const calls = [];
   const result = await resolveTrailer({

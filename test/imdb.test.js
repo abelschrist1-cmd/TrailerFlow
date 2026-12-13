@@ -41,12 +41,26 @@ test("empty primaryVideos is a definitive missing result", () => {
   assert.deepEqual(parseImdbGraphql({data:{title:{primaryVideos:{edges:[]}}}}), {status:"missing"});
 });
 
-test("GraphQL errors remain pending and are marked as a refusal", () => {
-  assert.deepEqual(parseImdbGraphql({errors:[{message:"field unavailable"}]}), {status:"pending",refused:true});
+test("IMDb uses partial GraphQL video data when unrelated fields report errors", () => {
+  const result = parseImdbGraphql({
+    errors: [{ message: "nonessential field failed" }],
+    data: { title: { primaryVideos: { edges: [
+      { node: { id: "vi123456789", playbackURLs: [enc("DEF_1080p")] } }
+    ] } } }
+  });
+  assert.equal(result.status, "found");
+  assert.equal(result.video.id, "vi123456789");
 });
 
-test("GraphQL video without playback encodings falls through to title-page lookup", () => {
-  assert.equal(parseImdbGraphql({data:{title:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[]}}]}}}}).status,"pending");
+test("GraphQL operation errors remain pending so the public-page fallback can run", () => {
+  assert.deepEqual(parseImdbGraphql({errors:[{message:"field unavailable"}]}), {status:"pending"});
+});
+
+test("GraphQL retains video IDs even when playback encodings are omitted", () => {
+  const result = parseImdbGraphql({data:{title:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[]}}]}}}});
+  assert.equal(result.status,"found");
+  assert.equal(result.video.id,"vi123456789");
+  assert.deepEqual(result.video.encodings,[]);
 });
 
 test("height labels cover IMDb definitions", () => {
@@ -145,15 +159,17 @@ test("IMDb refusal triggers backoff and immediately yields to TMDB without HTML 
   assert.equal(calls.length,1);
   assert.ok(isImdbGraphqlRequest(calls[0]));
 });
-test("IMDb video-page fallback is used when the title page exposes only a video id", async () => {
+test("IMDb hydrates GraphQL video IDs directly through their video pages", async () => {
   const titleHtml = '<script id="__NEXT_DATA__">' + JSON.stringify({
     props:{pageProps:{aboveTheFoldData:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[]}}]}}}}
   }) + '</script>';
   const videoHtml = '<script id="__NEXT_DATA__">' + JSON.stringify({
     props:{pageProps:{videoPlaybackData:{video:{id:"vi123456789",playbackURLs:[enc("DEF_1080p")]}}}}
   }) + '</script>';
+  const calls = [];
   const fetchImpl = async (url) => {
     const value = String(url);
+    calls.push(value);
     if (isImdbGraphqlRequest(value)) return {ok:true,status:200,json:async()=>({data:{title:{primaryVideos:{edges:[{node:{id:"vi123456789",playbackURLs:[]}}]}}}})};
     if (value.includes("/title/tt1234567/")) return {ok:true,status:200,text:async()=>titleHtml};
     if (value.includes("/video/vi123456789/")) return {ok:true,status:200,text:async()=>videoHtml};
@@ -163,6 +179,9 @@ test("IMDb video-page fallback is used when the title page exposes only a video 
   const result = await provider.resolve({imdbId:"tt1234567"});
   assert.equal(result[0].source,"IMDb");
   assert.match(result[0].url,/1080p\.mp4$/);
+  assert.ok(calls.some(url => url.includes("/video/vi123456789/")));
+  assert.equal(calls.some(url => url.includes("/title/tt1234567/")), false,
+    "a playback URL should be recovered without requiring the title page");
 });
 
 test("IMDb signed URL expiry supports path-style expiry markers", () => {
@@ -298,7 +317,7 @@ test("IMDb GraphQL lookup propagates the resolver abort signal upstream", async 
   assert.equal(receivedSignal.aborted, true);
 });
 
-test("IMDb playback parsing rejects untrusted hosts and local-network targets", () => {
+test("IMDb drops untrusted playback hosts but retains the video ID for recovery", () => {
   const result = parseImdbGraphql({
     data: { title: { primaryVideos: { edges: [{ node: {
       id: "vi123456789",
@@ -309,7 +328,9 @@ test("IMDb playback parsing rejects untrusted hosts and local-network targets", 
       ]
     }}] } } }
   });
-  assert.equal(result.status, "pending");
+  assert.equal(result.status, "found");
+  assert.equal(result.video.id, "vi123456789");
+  assert.deepEqual(result.video.encodings, [], "untrusted playback URLs must not survive parsing");
 });
 
 test("IMDb HLS inspection refuses redirects outside its trusted CDN", async () => {
@@ -358,6 +379,29 @@ test("verified IMDb trailer results are reused across repeated title and episode
   assert.equal(fetchCalls, 2, "expired playback results must be fetched again");
 });
 
+
+test("IMDb keeps a still-valid signed URL even when its cache safety window is short", async () => {
+  const now = 1_800_000_000_000;
+  const expiry = Math.floor((now + 5 * 60_000) / 1000);
+  const payload = { data: { title: { primaryVideos: { edges: [{ node: {
+    id: "vi123456789",
+    playbackURLs: [{
+      url: "https://imdb-video.media-imdb.com/vi123456789/trailer.mp4?Expires=" + expiry,
+      videoMimeType: "MP4", videoDefinition: "DEF_1080p"
+    }]
+  }}] } } } };
+  const provider = createImdbProvider({
+    now: () => now,
+    fetchImpl: async url => {
+      if (isImdbGraphqlRequest(url)) return { ok: true, status: 200, json: async () => payload };
+      throw new Error("unexpected IMDb request");
+    }
+  });
+  const result = await provider.resolve({ imdbId: "tt1234567" });
+  assert.equal(result.length, 1);
+  assert.equal(result[0].height, 1080);
+  assert.equal(result[0].cacheTtlSeconds, 0);
+});
 
 test("IMDb keeps a valid playback URL when its resolution metadata is unknown", async () => {
   const payload = { data: { title: { primaryVideos: { edges: [{ node: {

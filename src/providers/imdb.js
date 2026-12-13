@@ -68,14 +68,19 @@ function findPrimaryVideos(value) {
 }
 
 export function parseImdbGraphql(payload) {
-  if (payload?.errors?.length) return { status: "pending", refused: true };
+  // GraphQL operation errors can indicate schema drift, not an access refusal.
+  // HTTP 401/403/429 are classified separately by requestJson(). Preserve
+  // partial video data when the failing field is unrelated to primaryVideos.
   const edges = payload?.data?.title?.primaryVideos?.edges;
   if (!Array.isArray(edges)) return { status: "pending" };
+  if (payload?.errors?.length && edges.length === 0) return { status: "pending" };
   if (edges.length === 0) return { status: "missing" };
+  // Keep valid video IDs even when GraphQL omits playbackURLs. Those IDs can
+  // still be hydrated through IMDb's dedicated video page.
   const videos = edges
     .slice(0, 8)
     .map(edge => parseVideoNode(edge?.node))
-    .filter(video => video && video.encodings.length);
+    .filter(Boolean);
   return videos.length ? { status: "found", video: videos[0], videos } : { status: "pending" };
 }
 
@@ -155,6 +160,13 @@ export function cacheLifetimeForUrl(url, now = Date.now(), fallbackSeconds = 180
   const expiresAt = expiryFromUrl(url);
   if (!expiresAt) return fallbackSeconds;
   return Math.max(0, Math.min(fallbackSeconds, Math.floor((expiresAt - now - 15 * 60_000) / 1000)));
+}
+
+// A short cache lifetime does not make a still-valid signed URL unplayable.
+// Keep a small playback safety margin, while letting the HTTP layer skip caching it.
+function playbackUrlIsFresh(url, now = Date.now(), safetyMarginMs = 30_000) {
+  const expiresAt = expiryFromUrl(url);
+  return !expiresAt || expiresAt > now + safetyMarginMs;
 }
 
 function createBackoff(now = Date.now) {
@@ -271,48 +283,40 @@ export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = 
     return parseImdbGraphql(payload);
   }
 
+  async function resolveVideoPages(sourceVideos, signal) {
+    const videoTimeoutMs = Math.max(250, Math.min(timeoutMs, VIDEO_PAGE_BUDGET_MS));
+    // Hydrate up to three candidate IDs concurrently; a dead first result
+    // should not prevent a later valid trailer from being selected.
+    const resolved = await Promise.all(sourceVideos.slice(0, 3).map(async candidate => {
+      if (candidate.encodings?.length) return candidate;
+      try {
+        // Treat IDs parsed from IMDb's remote response as untrusted input.
+        // Keep the origin fixed and encode the path segment before fetching.
+        const videoId = String(candidate.id || "");
+        if (!/^vi\d{6,}$/.test(videoId)) return null;
+        const videoUrl = new URL("https://www.imdb.com/");
+        videoUrl.pathname = "/video/" + encodeURIComponent(videoId) + "/";
+        const videoHtml = await requestHtml(fetchImpl, videoUrl.href, videoTimeoutMs, signal);
+        const videoPage = parseImdbVideoPage(videoHtml, candidate.id);
+        return videoPage.status === "found" && videoPage.video.encodings.length
+          ? videoPage.video
+          : null;
+      } catch {
+        return null;
+      }
+    }));
+    const videos = resolved.filter(Boolean);
+    return videos.length
+      ? { status: "found", video: videos[0], videos }
+      : { status: "pending" };
+  }
+
   async function lookupTitlePage(imdbId, signal) {
     const pageTimeoutMs = Math.max(250, Math.min(timeoutMs, TITLE_PAGE_BUDGET_MS));
-    const videoTimeoutMs = Math.max(250, Math.min(timeoutMs, VIDEO_PAGE_BUDGET_MS));
     const html = await requestHtml(fetchImpl, `https://www.imdb.com/title/${imdbId}/`, pageTimeoutMs, signal);
     const result = parseImdbTitlePage(html, imdbId);
     if (result.status !== "found") return result;
-
-    // IMDb title pages can expose several video IDs without their encodings.
-    // Inspect more than the first ID: a stale/private first video must not
-    // hide a valid later trailer for the same title.
-    const sourceVideos = result.videos || (result.video ? [result.video] : []);
-    const resolved = [];
-    for (const candidate of sourceVideos.slice(0, 3)) {
-      if (candidate.encodings?.length) {
-        resolved.push(candidate);
-        continue;
-      }
-      try {
-        // Treat IDs parsed from IMDb's remote page as untrusted input even
-        // though parseVideoNode already validates their shape. Keep the
-        // request origin fixed and encode the path segment before fetching.
-        const videoId = String(candidate.id || "");
-        if (!/^vi\d{6,}$/.test(videoId)) continue;
-        const videoUrl = new URL("https://www.imdb.com/");
-        videoUrl.pathname = "/video/" + encodeURIComponent(videoId) + "/";
-        const videoHtml = await requestHtml(
-          fetchImpl,
-          videoUrl.href,
-          videoTimeoutMs,
-          signal
-        );
-        const videoPage = parseImdbVideoPage(videoHtml, candidate.id);
-        if (videoPage.status === "found" && videoPage.video.encodings.length) {
-          resolved.push(videoPage.video);
-        }
-      } catch {
-        // Keep checking the remaining IMDb video IDs within the caller deadline.
-      }
-    }
-    return resolved.length
-      ? { status: "found", video: resolved[0], videos: resolved }
-      : { status: "pending" };
+    return resolveVideoPages(result.videos || (result.video ? [result.video] : []), signal);
   }
 
   return {
@@ -358,6 +362,17 @@ export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = 
       // through its HTML endpoint. During backoff we let TMDB take over.
       if (result.refused) return [];
 
+      // GraphQL can return primary video IDs without their playback encodings.
+      // Resolve those IDs directly instead of throwing them away and depending
+      // on the title page to repeat the same data.
+      if (result.status === "found") {
+        const sourceVideos = result.videos || (result.video ? [result.video] : []);
+        if (sourceVideos.some(video => !video.encodings?.length)) {
+          const hydrated = await resolveVideoPages(sourceVideos, signal);
+          result = hydrated.status === "found" ? hydrated : { status: "pending" };
+        }
+      }
+
       let usedTitlePage = false;
       if (result.status === "pending") {
         try {
@@ -372,14 +387,18 @@ export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = 
       const candidates = result.videos || (result.video ? [result.video] : []);
       const evaluate = async (video) => {
         let selected = await selectPlayback(video, fetchImpl, signal);
-        let ttl = selected ? cacheLifetimeForUrl(selected.url, now(), 1800) : 0;
-        return { video, selected, ttl };
+        const checkedAt = now();
+        let ttl = selected ? cacheLifetimeForUrl(selected.url, checkedAt, 1800) : 0;
+        return { video, selected, ttl, playable: Boolean(selected && playbackUrlIsFresh(selected.url, checkedAt)) };
       };
       let evaluated = await Promise.all(candidates.slice(0, 3).map(evaluate));
 
       // If the GraphQL candidates did not produce any usable HD rendition,
       // re-check the public title page once; it can expose a different video set.
-      if (!usedTitlePage && !evaluated.some(item => item.selected && item.ttl >= 60 && item.selected.height >= 1080)) {
+      // Do not sacrifice a valid HD or unknown-resolution candidate to an
+      // optional page re-check. That secondary request can consume the whole
+      // addon deadline and turn an otherwise playable result into an empty one.
+      if (!usedTitlePage && !evaluated.some(item => item.selected && item.playable)) {
         try {
           const pageResult = await lookupTitlePage(imdbId, signal);
           usedTitlePage = true;
@@ -395,7 +414,7 @@ export function createImdbProvider({ timeoutMs = 6000, fetchImpl = fetch, now = 
 
       const unique = new Map();
       for (const item of evaluated) {
-        if (!item.selected || item.ttl < 60 || (item.selected.height > 0 && item.selected.height < 720)) continue;
+        if (!item.selected || !item.playable || (item.selected.height > 0 && item.selected.height < 720)) continue;
         const key = item.selected.url;
         const previous = unique.get(key);
         if (!previous || item.selected.height > previous.selected.height) unique.set(key, item);

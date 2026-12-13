@@ -91,7 +91,7 @@ export function createTrailerFlowServer({
     recentResolutionDiagnostics.unshift({
       timestamp: new Date().toISOString(),
       type,
-      provider: source || (stream?.name || "").replace(/^.*?·\\s*/, "") || "none",
+      provider: source || (stream?.name || "").replace(/^.*?·\s*/, "") || "none",
       title,
       qualityInspection,
       outcome: stream ? "trailer_selected" : "no_trailer",
@@ -334,15 +334,27 @@ export function createTrailerFlowServer({
               parsed.anilistId ? "anilist:" + parsed.anilistId :
                 "anidb:" + parsed.anidbId);
       const cacheKey = [type, sourceId, parsed.season ?? "", parsed.episode ?? ""].join(":");
-      const cached = cacheStore.get(cacheKey);
+      let cachedEntry;
+      let cached;
+      if (typeof cacheStore.getWithTtl === "function") {
+        cachedEntry = cacheStore.getWithTtl(cacheKey);
+        cached = cachedEntry?.value;
+      } else {
+        cached = cacheStore.get(cacheKey);
+      }
       if (cached !== undefined) {
+        const remainingTtl = cachedEntry?.ttlSeconds;
         recordResolutionDiagnostic({
           type,
           source: null,
           streams: cached,
           cached: true
         });
-        return sendJson(res, { streams: cached }, 300, 200, null, true);
+        return sendJson(res, { streams: cached },
+          Number.isFinite(remainingTtl) ? Math.min(300, remainingTtl) : 300,
+          200,
+          Number.isFinite(remainingTtl) && remainingTtl <= 0 ? "no-store" : null,
+          true);
       }
 
       const resolution = await singleFlightStore.run(cacheKey, async () => {
@@ -357,15 +369,21 @@ export function createTrailerFlowServer({
         });
         const streams = Array.isArray(result?.streams) ? result.streams : [];
         recordResolutionDiagnostic({ type, source: result?.source || null, streams, attempts: result?.attempts || [] });
-        const requestedTtl = Number(result?.cacheTtlSeconds) || 300;
+        const requestedTtl = Number(result?.cacheTtlSeconds);
         const cacheTtl = streams.length
-          ? Math.max(60, Math.min(appConfig.cacheTtlSeconds, requestedTtl))
+          ? (Number.isFinite(requestedTtl)
+            ? Math.max(0, Math.min(appConfig.cacheTtlSeconds, requestedTtl))
+            : appConfig.cacheTtlSeconds)
           : 45;
-        cacheStore.set(cacheKey, streams, cacheTtl);
+        // A signed direct-file URL can remain playable even when it is too
+        // close to expiry for safe caching. Never cache or advertise it beyond
+        // the provider's explicit safe TTL.
+        if (cacheTtl > 0) cacheStore.set(cacheKey, streams, cacheTtl);
         return { streams, cacheTtl };
       });
 
-      return sendJson(res, { streams: resolution.streams }, Math.min(resolution.cacheTtl, 300), 200, null, true);
+      return sendJson(res, { streams: resolution.streams }, Math.min(resolution.cacheTtl, 300), 200,
+        resolution.cacheTtl > 0 ? null : "no-store", true);
     } catch (error) {
       console.error("[request] " + (error instanceof Error ? error.message : "unexpected failure"));
       // Keep the addon's response contract stable for Nuvio even during

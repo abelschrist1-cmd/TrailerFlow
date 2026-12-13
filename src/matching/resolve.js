@@ -95,7 +95,10 @@ export async function resolveTrailer({
         title: sourceTitle(imdb.title || "Official trailer", "IMDb"),
         trailer: true, direct: typeof imdb.url === "string"
       }], 1);
-      if (ranked.length) return finish("IMDb", Number(imdb.cacheTtlSeconds) || 300, [asStream(ranked[0], "IMDb")]);
+      if (ranked.length) {
+        const ttl = Number(imdb.cacheTtlSeconds);
+        return finish("IMDb", Number.isFinite(ttl) && ttl >= 0 ? ttl : 300, [asStream(ranked[0], "IMDb")]);
+      }
     }
   }
 

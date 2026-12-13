@@ -22,6 +22,16 @@ test("cache evicts the least recently used entry at its size limit", () => {
   assert.equal(cache.getStats().evictions, 1);
 });
 
+test("cache reports the remaining TTL without changing its value", () => {
+  let now = 1000;
+  const cache = new MemoryCache(60, 10, () => now);
+  cache.set("a", ["signed-url"], 10);
+  assert.deepEqual(cache.getWithTtl("a"), { value: ["signed-url"], ttlSeconds: 10 });
+  now += 6500;
+  assert.deepEqual(cache.getWithTtl("a"), { value: ["signed-url"], ttlSeconds: 3 });
+  assert.deepEqual(cache.getStats(), { entries: 1, maxEntries: 10, hits: 2, misses: 0, evictions: 0 });
+});
+
 test("cache tracks hits and misses without exposing cached values", () => {
   const cache = new MemoryCache(60, 2);
   cache.set("a", ["private-url"], 60);
