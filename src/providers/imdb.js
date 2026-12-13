@@ -224,15 +224,43 @@ async function requestHtml(fetchImpl, url, timeoutMs, externalSignal) {
   return html;
 }
 
-export async function selectPlayback(video, fetchImpl, externalSignal) {
-  // Prefer confirmed 1080p+, accept verified 720p HD, and retain valid playback
-  // URLs whose resolution is genuinely unknown. Confirmed sub-HD is rejected.
-  const mp4 = selectMp4(video.encodings, 720);
-  if (mp4 && mp4.height >= 2160) return mp4;
+async function inspectDirectPlaybackUrl(url, fetchImpl, externalSignal) {
+  const timeoutSignal = AbortSignal.timeout(700);
+  const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
+  try {
+    const response = await fetchImpl(url, {
+      method: "GET",
+      headers: { range: "bytes=0-1" },
+      redirect: "error",
+      signal
+    });
+    const unavailable = [401, 403, 404, 410, 451].includes(response.status);
+    try { await response.body?.cancel(); } catch { /* best-effort response cleanup */ }
+    return unavailable ? false : true;
+  } catch {
+    return null;
+  }
+}
 
-  let best = mp4;
-  let bestHeight = mp4?.height || 0;
+export async function selectPlayback(video, fetchImpl, externalSignal) {
+  // Prefer the highest direct MP4 that passes a quick accessibility probe.
+  // Timeouts are inconclusive; a clear access denial activates provider fallback.
+  const mp4Candidates = video.encodings
+    .filter(item => item.mp4 && item.height >= 720)
+    .sort((a, b) => b.height - a.height)
+    .slice(0, 3);
+  const mp4Checks = await Promise.all(mp4Candidates.map(async candidate => ({
+    candidate,
+    available: await inspectDirectPlaybackUrl(candidate.url, fetchImpl, externalSignal)
+  })));
+  let best = mp4Checks.find(item => item.available !== false)?.candidate || null;
+  let bestHeight = best?.height || 0;
   let unknownFallback = video.encodings.find(item => item.height === 0 && item.mp4) || null;
+  if (!best && unknownFallback) {
+    const available = await inspectDirectPlaybackUrl(unknownFallback.url, fetchImpl, externalSignal);
+    if (available === false) unknownFallback = null;
+  }
+  if (best && best.height >= 2160) return best;
   const hls = video.encodings.filter(item => item.hls).filter((item,index,array) =>
     array.findIndex(other => other.url === item.url) === index
   ).slice(0, 2);

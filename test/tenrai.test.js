@@ -26,7 +26,7 @@ test("Tenrai selects verified HD over unknown resolution", async () => {
     requests: 1, cacheHits: 0, apiRequests: 1, responses: 1,
     promoEntries: 3, validCandidates: 1, inspectedCandidates: 1,
     englishCandidates: 0, originalCandidates: 0, unknownLanguageCandidates: 1,
-    unavailableRejected: 0, subHdRejected: 0, selected: 1,
+    unavailableRejected: 0, subHdRejected: 0, regionRestrictedRejected: 0, selected: 1,
     emptyResponses: 0, notFound: 0, upstreamErrors: 0,
     lastOutcome: "selected_unknown_language_verified_hd"
   });
@@ -146,4 +146,52 @@ test("Tenrai bounds preflight and retains the remaining unknown candidates", asy
   assert.equal(inspected.length, 3);
   assert.equal(result.length, 1);
   assert.equal(result[0].qualityVerified, false);
+});
+
+
+test("Tenrai rejects trailers blocked or not allowed in the configured playback region", async () => {
+  const inspected = [];
+  const provider = createTenraiProvider({
+    regionCode: "RO",
+    fetchImpl: async () => ({ ok: true, json: async () => ({ data: { promo: [
+      { trailer: { youtube_id: "abcdefghijk", title: "Official Trailer", region_restriction: { blocked: ["RO", "HU"] } } },
+      { trailer: { youtube_id: "lmnopqrstuv", title: "Official Trailer", region_restriction: { allowed: ["US", "CA"] } } }
+    ] } }) }),
+    inspectYoutube: async id => { inspected.push(id); return null; }
+  });
+  assert.deepEqual(await provider.resolve({ malId: "16498" }), []);
+  assert.deepEqual(inspected, []);
+  assert.equal(provider.getStats().regionRestrictedRejected, 2);
+  assert.equal(provider.getStats().lastOutcome, "all_candidates_region_restricted");
+});
+
+test("Tenrai preserves trailers whose allowed-country list includes the playback region", async () => {
+  const provider = createTenraiProvider({
+    regionCode: "RO",
+    fetchImpl: async () => ({ ok: true, json: async () => ({ data: { promo: [
+      { trailer: { youtube_id: "abcdefghijk", title: "Official Trailer", region_restriction: { allowed: ["RO", "DE"] } } }
+    ] } }) }),
+    inspectYoutube: async (_id, options) => {
+      assert.equal(options.regionCode, "RO");
+      return { available: true, height: 1080 };
+    }
+  });
+  const result = await provider.resolve({ malId: "16498" });
+  assert.equal(result[0].ytId, "abcdefghijk");
+  assert.equal(provider.getStats().regionRestrictedRejected, 0);
+});
+
+test("Tenrai cache entries do not leak availability between configured playback regions", async () => {
+  let calls = 0;
+  const fetchImpl = async () => {
+    calls++;
+    return { ok: true, json: async () => ({ data: { promo: [
+      { trailer: { youtube_id: "abcdefghijk", title: "Official Trailer", region_restriction: { blocked: ["RO"] } } }
+    ] } }) };
+  };
+  const romania = createTenraiProvider({ regionCode: "RO", fetchImpl });
+  const global = createTenraiProvider({ fetchImpl });
+  assert.deepEqual(await romania.resolve({ malId: "16498" }), []);
+  assert.equal((await global.resolve({ malId: "16498" })).length, 1);
+  assert.equal(calls, 2);
 });

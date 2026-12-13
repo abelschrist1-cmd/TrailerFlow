@@ -105,3 +105,36 @@ test("player inspection returns uploader identity from YouTube video details", (
     channelId: "UC1234567890123456789012"
   });
 });
+
+
+test("regional YouTube inspection sends the configured country and rejects a matching geo block", async () => {
+  let requestBody;
+  const verify = createYoutubeVerifier({
+    regionCode: "RO",
+    fetchImpl: async (_url, options) => {
+      requestBody = JSON.parse(options.body);
+      return { ok: true, json: async () => ({ playabilityStatus: { status: "GEO_RESTRICTED" } }) };
+    }
+  });
+  assert.deepEqual(await verify("abcdefghijk"), {
+    available: false, height: 0, reason: "GEO_RESTRICTED", regionCode: "RO"
+  });
+  assert.equal(requestBody.context.client.gl, "RO");
+});
+
+test("YouTube inspection cache does not reuse an availability result across countries", async () => {
+  const regions = [];
+  const verify = createYoutubeVerifier({
+    fetchImpl: async (_url, options) => {
+      const region = JSON.parse(options.body).context.client.gl;
+      regions.push(region);
+      return { ok: true, json: async () => ({
+        playabilityStatus: { status: region === "RO" ? "GEO_RESTRICTED" : "OK" },
+        ...(region === "DE" ? { streamingData: { formats: [{ mimeType: "video/mp4", height: 1080 }] } } : {})
+      }) };
+    }
+  });
+  assert.equal((await verify("abcdefghijk", { regionCode: "RO" })).available, false);
+  assert.equal((await verify("abcdefghijk", { regionCode: "DE" })).available, true);
+  assert.deepEqual(regions, ["RO", "DE"]);
+});

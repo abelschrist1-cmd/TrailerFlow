@@ -30,7 +30,7 @@ test("manifest advertises Nuvio stream resource and supported ID prefixes", asyn
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     const manifest = await response.json();
-    assert.equal(manifest.version, "5.4.2");
+    assert.equal(manifest.version, "5.4.3");
     assert.equal(manifest.id, "com.trailerflow.nuvio");
     assert.deepEqual(manifest.types, ["movie", "series"]);
     assert.ok(manifest.resources.some(resource =>
@@ -212,7 +212,7 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     const manifestResponse = await fetch(base + "/manifest.json", { cache: "no-store" });
     const manifest = await manifestResponse.json();
     assert.equal(status.version, manifest.version);
-    assert.equal(status.version, "5.4.2");
+    assert.equal(status.version, "5.4.3");
     assert.equal(status.resolutionPolicy.fallback, "Confirmed anime: Tenrai → TMDB; regular content: TMDB");
     assert.deepEqual(status.resolutionPolicy.providerOrder, ["IMDb", "Tenrai (confirmed anime only)", "TMDB"]);
     assert.equal(status.providers.tenraiAnimeTrailers, true);
@@ -222,8 +222,8 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     assert.equal(status.providerHealth.tenrai.lastOutcome, "not_requested");
     assert.equal(status.resolutionPolicy.tenraiAnimeRejectsConfirmedHeightAtOrBelow, 480);
     assert.equal(status.resolutionPolicy.tenraiAnimeAllowsUnknownResolution, true);
-    assert.equal(status.resolutionPolicy.maxStreamsPerRequest, 1);
-    assert.equal(status.resolutionPolicy.mixesProviders, false);
+    assert.equal(status.resolutionPolicy.maxStreamsPerRequest, 3);
+    assert.equal(status.resolutionPolicy.mixesProviders, true);
     assert.equal(status.resolutionPolicy.imdbPreferredVerifiedHeight, 1080);
     assert.equal(status.resolutionPolicy.imdbAllowsUnknownResolution, true);
     assert.equal(status.resolutionPolicy.tmdbAllowsUnknownResolution, true);
@@ -276,7 +276,7 @@ test("AIOMetadata trailer bridge IMDb request returns its expected YouTube trail
     assert.equal(calls.length, 1);
     assert.equal(calls[0].imdbId, "tt1234567");
   });
-  assert.deepEqual(providerCalls, ["IMDb"]);
+  assert.deepEqual(providerCalls, ["IMDb", "TMDB"]);
 });
 
 test("AIOMetadata series trailer requests preserve the series resource type", async () => {
@@ -537,7 +537,7 @@ test("AIOMetadata IMDb-only Apothecary Diaries request reaches Tenrai through TM
   });
   assert.equal(tenraiId, "54492");
   assert.equal(imdbCalls, 1);
-  assert.equal(tmdbCalls, 0);
+  assert.equal(tmdbCalls, 1);
   assert.ok(calls.some(url => url.includes("/3/find/tt26743760")));
   assert.ok(calls.some(url => url.includes("filter%5BexternalSite%5D=themoviedb%2Ftv")));
   const tmdbFindIndex = calls.findIndex(url => url.includes("/3/find/tt26743760"));

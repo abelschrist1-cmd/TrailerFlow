@@ -28,6 +28,19 @@ function collectPromoTrailers(payload) {
   }).filter(Boolean);
 }
 
+function regionAllowsVideo(video, regionCode) {
+  if (!regionCode) return true;
+  const restriction = video?.region_restriction ?? video?.regionRestriction;
+  if (!restriction || typeof restriction !== "object") return true;
+  const region = regionCode.toUpperCase();
+  const blocked = Array.isArray(restriction.blocked)
+    ? restriction.blocked.map(value => String(value).toUpperCase()) : [];
+  if (blocked.includes(region)) return false;
+  const allowed = Array.isArray(restriction.allowed)
+    ? restriction.allowed.map(value => String(value).toUpperCase()) : [];
+  return allowed.length === 0 || allowed.includes(region);
+}
+
 function candidateScore(video, inspection) {
   const height = inspection?.available === true ? Number(inspection.height) || 0 : 0;
   const title = String(video?.title || "").toLowerCase();
@@ -42,15 +55,18 @@ export function createTenraiProvider({
   timeoutMs = 1800,
   fetchImpl = fetch,
   inspectYoutube = async () => null,
-  now = Date.now
+  now = Date.now,
+  regionCode = ""
 } = {}) {
   const budget = Math.max(250, Math.min(4000, Number(timeoutMs) || 1800));
+  const normalizedRegion = /^[A-Z]{2}$/.test(String(regionCode || "").trim().toUpperCase())
+    ? String(regionCode).trim().toUpperCase() : "";
   const cache = new Map();
   const stats = {
     requests: 0, cacheHits: 0, apiRequests: 0, responses: 0,
     promoEntries: 0, validCandidates: 0, inspectedCandidates: 0,
     englishCandidates: 0, originalCandidates: 0, unknownLanguageCandidates: 0,
-    unavailableRejected: 0, subHdRejected: 0, selected: 0,
+    unavailableRejected: 0, subHdRejected: 0, regionRestrictedRejected: 0, selected: 0,
     emptyResponses: 0, notFound: 0, upstreamErrors: 0,
     lastOutcome: "not_requested"
   };
@@ -66,7 +82,8 @@ export function createTenraiProvider({
         stats.lastOutcome = "invalid_mal_id";
         return [];
       }
-      const cached = cache.get(id);
+      const cacheKey = (normalizedRegion || "GLOBAL") + ":" + id;
+      const cached = cache.get(cacheKey);
       if (cached && cached.expiresAt > now()) {
         stats.cacheHits++;
         stats.lastOutcome = cached.value.length ? "cache_hit_trailer" : "cache_hit_empty";
@@ -89,7 +106,7 @@ export function createTenraiProvider({
       if (!response.ok) {
         if (response.status === 404) {
           stats.notFound++; stats.emptyResponses++; stats.lastOutcome = "anime_not_found";
-          cache.set(id, { value: [], expiresAt: now() + 30 * 60_000 });
+          cache.set(cacheKey, { value: [], expiresAt: now() + 30 * 60_000 });
           return [];
         }
         stats.upstreamErrors++;
@@ -104,7 +121,14 @@ export function createTenraiProvider({
       stats.responses++;
       const promo = Array.isArray(payload?.data?.promo) ? payload.data.promo : [];
       stats.promoEntries += promo.length;
-      const candidates = collectPromoTrailers(payload).slice(0, 4);
+      let regionRestrictedForRequest = 0;
+      const allCandidates = collectPromoTrailers(payload);
+      const candidates = allCandidates.filter(video => {
+        if (regionAllowsVideo(video, normalizedRegion)) return true;
+        regionRestrictedForRequest++;
+        stats.regionRestrictedRejected++;
+        return false;
+      }).slice(0, 4);
       stats.validCandidates += candidates.length;
       for (const video of candidates) {
         if (video.languageTier === "english") stats.englishCandidates++;
@@ -113,8 +137,10 @@ export function createTenraiProvider({
       }
       if (!candidates.length) {
         stats.emptyResponses++;
-        stats.lastOutcome = promo.length ? "no_usable_promo_candidates" : "no_promo_trailers";
-        cache.set(id, { value: [], expiresAt: now() + 30 * 60_000 });
+        stats.lastOutcome = regionRestrictedForRequest > 0 && regionRestrictedForRequest === allCandidates.length
+          ? "all_candidates_region_restricted"
+          : promo.length ? "no_usable_promo_candidates" : "no_promo_trailers";
+        cache.set(cacheKey, { value: [], expiresAt: now() + 30 * 60_000 });
         return [];
       }
 
@@ -128,7 +154,7 @@ export function createTenraiProvider({
       const inspectionBudgetMs = Math.max(100, Math.min(500, (requestBudgetMs || budget) - 200));
       let inspectionTimer;
       const inspectionPromise = Promise.all(inspectionTargets.map(async video => {
-        try { return [video.youtube_id, await inspectYoutube(video.youtube_id, { signal: inspectionSignal })]; }
+        try { return [video.youtube_id, await inspectYoutube(video.youtube_id, { signal: inspectionSignal, regionCode: normalizedRegion })]; }
         catch { return [video.youtube_id, null]; }
       }));
       const inspected = await Promise.race([
@@ -160,7 +186,7 @@ export function createTenraiProvider({
       const selected = eligibleTier[0];
       if (!selected) {
         stats.emptyResponses++; stats.lastOutcome = "all_candidates_rejected";
-        cache.set(id, { value: [], expiresAt: now() + 30 * 60_000 });
+        cache.set(cacheKey, { value: [], expiresAt: now() + 30 * 60_000 });
         return [];
       }
       const inspection = byId.get(selected.youtube_id);
@@ -182,7 +208,7 @@ export function createTenraiProvider({
         selectedTier === "original" ? "selected_original_language_fallback" :
           height >= 720 ? "selected_unknown_language_verified_hd" :
             height > 480 ? "selected_unknown_language_observed_resolution" : "selected_unknown_language_unknown_resolution";
-      cache.set(id, { value: result, expiresAt: now() + 6 * 60 * 60_000 });
+      cache.set(cacheKey, { value: result, expiresAt: now() + 6 * 60 * 60_000 });
       if (cache.size > 1000) {
         for (const [key, value] of cache) if (value.expiresAt <= now()) cache.delete(key);
         while (cache.size > 1000) cache.delete(cache.keys().next().value);

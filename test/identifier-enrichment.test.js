@@ -327,3 +327,67 @@ test("type-scoped Kitsu TMDB mapping never falls back to ambiguous generic TMDB 
   assert.equal(result.tmdbId,null);
   assert.deepEqual(requestedSites,[]);
 });
+
+
+test("IMDb-to-Kitsu lookup resolves Attack on Titan with nested MAL mappings in one request", async () => {
+  const requests = [];
+  const resolver = createIdentifierResolver({
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      requests.push(parsed);
+      assert.equal(parsed.hostname, "kitsu.io");
+      if (parsed.pathname === "/api/edge/mappings") {
+        assert.equal(parsed.searchParams.get("filter[externalSite]"), "imdb");
+        assert.equal(parsed.searchParams.get("filter[externalId]"), "tt2560140");
+        assert.equal(parsed.searchParams.get("include"), "item.mappings");
+        return { ok: true, json: async () => ({
+          data: [{
+            id: "mapping-aot",
+            type: "mappings",
+            attributes: { externalSite: "imdb", externalId: "tt2560140" },
+            relationships: { item: { data: { id: "7442", type: "anime" } } }
+          }],
+          included: [
+            { id: "7442", type: "anime" },
+            { id: "mal-aot", type: "mappings", attributes: {
+              externalSite: "myanimelist/anime", externalId: "16498"
+            } },
+            { id: "anilist-aot", type: "mappings", attributes: {
+              externalSite: "anilist/anime", externalId: "16498"
+            } }
+          ]
+        }) };
+      }
+      throw new Error("Unexpected extra Kitsu request: " + parsed.href);
+    }
+  });
+  const result = await resolver.resolve({
+    imdbId: "tt2560140", tmdbId: null, tvdbId: null, kitsuId: null,
+    malId: null, anilistId: null, anidbId: null
+  }, "series");
+  assert.equal(result.kitsuId, "7442");
+  assert.equal(result.malId, "16498");
+  assert.equal(result.anilistId, "16498");
+  assert.equal(requests.length, 1);
+});
+
+test("concurrent identifier requests coalesce the same exact Kitsu mapping fetch", async () => {
+  let fetchCalls = 0;
+  const resolver = createIdentifierResolver({
+    fetchImpl: async () => {
+      fetchCalls++;
+      await new Promise(resolve => setTimeout(resolve, 15));
+      return { ok: true, json: async () => ({ data: [], included: [] }) };
+    }
+  });
+  const input = {
+    imdbId: "tt2560140", tmdbId: null, tvdbId: null, kitsuId: null,
+    malId: null, anilistId: null, anidbId: null
+  };
+  await Promise.all([
+    resolver.resolve(input, "series"),
+    resolver.resolve(input, "series")
+  ]);
+  assert.equal(fetchCalls, 1);
+  assert.equal(resolver.getStats().deduplicatedFetches, 1);
+});

@@ -279,3 +279,22 @@ test("TMDB does not reject unknown uploader identity or titles that merely menti
   const result = await provider.resolve({ tmdbId: "603", type: "movie" });
   assert.deepEqual(result.map(item => item.ytId), ["abcdefghijk"]);
 });
+
+
+test("TMDB passes configured playback country to YouTube availability checks", async () => {
+  let inspectedRegion = null;
+  const provider = createTmdbProvider({
+    apiKey: "test-key",
+    regionCode: "RO",
+    fetchImpl: async () => ({ ok: true, json: async () => ({ results: [
+      { site: "YouTube", key: "abcdefghijk", type: "Trailer", name: "Official Trailer" }
+    ] }) }),
+    inspectYoutube: async (_id, options) => {
+      inspectedRegion = options.regionCode;
+      return { available: true, height: 1080 };
+    }
+  });
+  const result = await provider.resolve({ tmdbId: "1429", type: "series" });
+  assert.equal(inspectedRegion, "RO");
+  assert.equal(result.length, 1);
+});

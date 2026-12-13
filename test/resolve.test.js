@@ -20,7 +20,7 @@ test("IMDb is always attempted first and wins with a playable direct file", asyn
     tmdbProvider: { resolve: async () => { calls.push("TMDB"); return []; } }
   });
   assert.equal(result.source, "IMDb");
-  assert.deepEqual(calls, ["IMDb"]);
+  assert.deepEqual(calls, ["IMDb", "TMDB"]);
   assert.equal(result.streams.length, 1);
   assert.match(result.streams[0].url, /^https:\/\//);
 });
@@ -54,7 +54,7 @@ test("regular titles use IMDb then TMDB", async () => {
     tenraiProvider: { resolve: async () => { calls.push("Tenrai"); return []; } }
   });
   assert.equal(result.source, "TMDB");
-  assert.deepEqual(calls, ["IMDb", "enrichment", "TMDB"]);
+  assert.deepEqual(calls, ["enrichment", "IMDb", "TMDB"]);
   assert.deepEqual(result.streams, [{ name: "TrailerPlus · TMDB", title: "TMDB · Official Trailer", ytId: "abcdefghijk" }]);
 });
 
@@ -68,7 +68,7 @@ test("confirmed anime uses IMDb then Tenrai then TMDB", async () => {
     tmdbProvider: { resolve: async () => { calls.push("TMDB"); return []; } }
   });
   assert.equal(result.source, "Tenrai");
-  assert.deepEqual(calls, ["IMDb", "enrichment", "Tenrai"]);
+  assert.deepEqual(calls, ["enrichment", "IMDb", "Tenrai", "TMDB"]);
   assert.equal(result.streams[0].ytId, "abcdefghijk");
 });
 
@@ -97,15 +97,16 @@ test("Tenrai is never queried without an exact MAL ID", async () => {
   assert.deepEqual(calls, ["IMDb", "TMDB"]);
 });
 
-test("IMDb gets its attempt before identity enrichment on AIOMetadata IMDb-ID requests", async () => {
+test("IMDb ID enrichment starts concurrently and completes before anime fallback", async () => {
   const calls = [];
   await resolveTrailer({
     parsed: ids(), type: "series",
     imdbProvider: { resolve: async () => { calls.push("IMDb"); return []; } },
-    identifierResolver: { resolve: async value => { calls.push("IDs"); return value; } },
+    identifierResolver: { resolve: async value => { calls.push("IDs"); return { ...value, malId: "16498" }; } },
+    tenraiProvider: { resolve: async ({ malId }) => { calls.push("Tenrai:" + malId); return []; } },
     tmdbProvider: { resolve: empty }
   });
-  assert.deepEqual(calls, ["IMDb", "IDs"]);
+  assert.deepEqual(calls, ["IDs", "IMDb", "Tenrai:16498"]);
 });
 
 test("direct external IDs are enriched once and retain the full IMDb fallback budget", async () => {
@@ -161,4 +162,66 @@ test("confirmed anime reserves a bounded Tenrai attempt while preserving TMDB fa
   assert.equal(imdbBudget, 2500);
   assert.equal(tenraiBudget, 900);
   assert.equal(tmdbBudget, 2300);
+});
+
+
+test("an unavailable IMDb result continues through exact anime mapping, Tenrai, then TMDB", async () => {
+  const calls = [];
+  const result = await resolveTrailer({
+    parsed: { ...ids(), tmdbId: null },
+    type: "series",
+    imdbProvider: { resolve: async () => { calls.push("IMDb"); return []; } },
+    identifierResolver: { resolve: async value => {
+      calls.push("ID mapping");
+      return { ...value, tmdbId: "1429", kitsuId: "7442", malId: "16498" };
+    } },
+    tenraiProvider: { resolve: async ({ malId }) => {
+      calls.push("Tenrai " + malId);
+      return [];
+    } },
+    tmdbProvider: { resolve: async ({ imdbId, tmdbId }) => {
+      calls.push("TMDB " + imdbId + "/" + tmdbId);
+      return [{ source: "TMDB", ytId: "abcdefghijk", title: "Regional fallback" }];
+    } }
+  });
+  assert.deepEqual(calls, ["ID mapping", "IMDb", "Tenrai 16498", "TMDB tt1234567/1429"]);
+  assert.equal(result.source, "TMDB");
+  assert.equal(result.streams[0].ytId, "abcdefghijk");
+});
+
+
+test("successful providers are returned as ordered IMDb, Tenrai, and TMDB choices", async () => {
+  const result = await resolveTrailer({
+    parsed: ids(), type: "series",
+    imdbProvider: { resolve: async () => [{ source: "IMDb", ytId: "aaaaaaaaaaa", title: "IMDb official", height: 1080, qualityVerified: true }] },
+    identifierResolver: { resolve: async value => ({ ...value, malId: "16498" }) },
+    tenraiProvider: { resolve: async () => [{ source: "Tenrai", ytId: "bbbbbbbbbbb", title: "Tenrai anime" }] },
+    tmdbProvider: { resolve: async () => [{ source: "TMDB", ytId: "ccccccccccc", title: "TMDB official" }] }
+  });
+  assert.deepEqual(result.streams.map(stream => stream.title.split(" ·")[0]), ["IMDb", "Tenrai", "TMDB"]);
+  assert.deepEqual(result.streams.map(stream => stream.ytId), ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"]);
+  assert.equal(result.streams.length, 3);
+});
+
+test("duplicate trailer IDs across providers are returned only once", async () => {
+  const result = await resolveTrailer({
+    parsed: ids(), type: "series",
+    imdbProvider: { resolve: async () => [{ source: "IMDb", ytId: "aaaaaaaaaaa", height: 1080, qualityVerified: true }] },
+    identifierResolver: { resolve: async value => ({ ...value, malId: "16498" }) },
+    tenraiProvider: { resolve: async () => [{ source: "Tenrai", ytId: "aaaaaaaaaaa" }] },
+    tmdbProvider: { resolve: async () => [{ source: "TMDB", ytId: "ccccccccccc" }] }
+  });
+  assert.deepEqual(result.streams.map(stream => stream.ytId), ["aaaaaaaaaaa", "ccccccccccc"]);
+  assert.deepEqual(result.streams.map(stream => stream.title.split(" ·")[0]), ["IMDb", "TMDB"]);
+});
+
+test("regular titles never receive a Tenrai choice but still receive TMDB backup after IMDb", async () => {
+  const result = await resolveTrailer({
+    parsed: ids(), type: "movie",
+    imdbProvider: { resolve: async () => [{ source: "IMDb", ytId: "aaaaaaaaaaa", height: 1080, qualityVerified: true }] },
+    identifierResolver: { resolve: async value => value },
+    tenraiProvider: { resolve: async () => [{ source: "Tenrai", ytId: "bbbbbbbbbbb" }] },
+    tmdbProvider: { resolve: async () => [{ source: "TMDB", ytId: "ccccccccccc" }] }
+  });
+  assert.deepEqual(result.streams.map(stream => stream.title.split(" ·")[0]), ["IMDb", "TMDB"]);
 });

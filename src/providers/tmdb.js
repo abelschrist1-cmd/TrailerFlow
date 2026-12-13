@@ -86,7 +86,7 @@ async function tmdbFetch(path, apiKey, timeoutMs, fetchImpl = fetch, externalSig
   return payload;
 }
 
-async function toStreams(videos, inspectYoutube, signal) {
+async function toStreams(videos, inspectYoutube, signal, regionCode = "") {
   const ranked = rankVideos(videos);
   // Inspect the complete, capped candidate set without creating a burst of
   // twelve simultaneous upstream requests. Three workers preserve coverage
@@ -102,7 +102,7 @@ async function toStreams(videos, inspectYoutube, signal) {
     while (nextIndex < inspectionTargets.length) {
       const index = nextIndex++;
       const video = inspectionTargets[index];
-      try { checks[index] = [video.key, await inspectYoutube(video.key, { signal })]; }
+      try { checks[index] = [video.key, await inspectYoutube(video.key, { signal, regionCode })]; }
       catch { checks[index] = [video.key, null]; }
     }
   }));
@@ -147,7 +147,8 @@ export function createTmdbProvider({
   apiKey,
   timeoutMs = 4500,
   fetchImpl = fetch,
-  inspectYoutube = async () => null
+  inspectYoutube = async () => null,
+  regionCode = ""
 } = {}) {
   const key = String(apiKey || "").trim();
 
@@ -176,7 +177,7 @@ export function createTmdbProvider({
 
       if (movie?.id) {
         const data = await tmdbFetch("/movie/" + encodeURIComponent(movie.id) + "/videos", key, Math.min(this.timeoutMs, requestBudgetMs || this.timeoutMs), fetchImpl, signal);
-        return toStreams(data.results, inspectYoutube, signal);
+        return toStreams(data.results, inspectYoutube, signal, regionCode);
       }
 
       if (show?.id) {
@@ -190,7 +191,7 @@ export function createTmdbProvider({
                 "/episode/" + encodeURIComponent(episode) + "/videos",
               key, videoBudget, fetchImpl, signal
             );
-            const episodeStreams = await toStreams(episodeData.results, inspectYoutube, signal);
+            const episodeStreams = await toStreams(episodeData.results, inspectYoutube, signal, regionCode);
             if (episodeStreams.length) return episodeStreams;
           } catch {
             // Some TMDB episodes have no video endpoint data. Continue upward.
@@ -203,7 +204,7 @@ export function createTmdbProvider({
               "/tv/" + encodeURIComponent(show.id) + "/season/" + encodeURIComponent(season) + "/videos",
               key, videoBudget, fetchImpl, signal
             );
-            const seasonStreams = await toStreams(seasonData.results, inspectYoutube, signal);
+            const seasonStreams = await toStreams(seasonData.results, inspectYoutube, signal, regionCode);
             if (seasonStreams.length) return seasonStreams;
           } catch {
             // Missing season data is not a reason to abandon the series.
@@ -214,7 +215,7 @@ export function createTmdbProvider({
           "/tv/" + encodeURIComponent(show.id) + "/videos",
           key, videoBudget, fetchImpl, signal
         );
-        return toStreams(seriesData.results, inspectYoutube, signal);
+        return toStreams(seriesData.results, inspectYoutube, signal, regionCode);
       }
       return [];
     }

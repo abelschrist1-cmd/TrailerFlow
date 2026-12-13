@@ -2,7 +2,7 @@
 
 **An ID-aware trailer discovery and playback addon for Nuvio and AIOMetadata.**
 
-TrailerPlus 5.4.2 returns one playable trailer using an identity-aware provider chain:
+TrailerPlus 5.4.3 returns one eligible trailer using an identity-aware, playback-region-aware provider chain:
 
 1. **IMDb — primary for all content.** Uses the incoming IMDb title ID and returns a direct IMDb MP4/HLS playback URL when available.
 2. **Tenrai — first fallback for confirmed anime.** TrailerPlus translates exact provider-ID crosswalks to a MyAnimeList ID, then searches Tenrai before TMDB.
@@ -14,7 +14,7 @@ There is no KinoCheck integration, request, fallback, website card, status entry
 
 ## Playback contract
 
-The addon responds to `/stream/{type}/{videoId}.json` with the standard Stremio/Nuvio stream envelope and returns exactly one stream. YouTube IDs use the native `ytId` field; direct file results use `url`. Nuvio resolves YouTube playback on the device.
+The addon responds to `/stream/{type}/{videoId}.json` with the standard Stremio/Nuvio stream envelope and returns up to three ordered stream choices: IMDb first, Tenrai for exact-mapped anime only, then TMDB. Each provider contributes at most one playable candidate, and duplicate YouTube IDs or direct URLs are removed. YouTube IDs use the native `ytId` field; direct file results use `url`. Nuvio resolves YouTube playback on the device.
 
 A server-side preflight cannot guarantee that a video will play in the viewer's country/account/device. If a local playback restriction appears only after Nuvio starts playback, the addon cannot observe that failure because the current stream contract provides no playback-failure callback. In that case the server cannot automatically switch trailers after playback has begun.
 
@@ -32,8 +32,9 @@ For series requests with both season and episode numbers, TMDB is queried in rel
 - Accept verified 720p HD.
 - Reject confirmed SD / 480p-or-lower candidates.
 - Keep genuinely unknown resolution eligible when the playback identifier is valid; label it as unverified.
-- Treat geo/account-dependent inspection as inconclusive; Nuvio performs final YouTube resolution on the playback device.
-- Return one stream only; never mix provider results.
+- Inspect YouTube candidates for the configured playback region before selecting them. Geo restrictions for that region are rejected; age/account checks remain inconclusive.
+- Treat final player/device playback as authoritative; a server-side preflight cannot guarantee playback after the device opens a stream.
+- Return a compact, ordered fallback pack (maximum three choices); never return duplicate video IDs or URLs.
 
 ## Time budget
 
@@ -45,7 +46,9 @@ Provider preflight is deliberately bounded under catalog bursts: TMDB inspects a
 
 Required for TMDB discovery and ID enrichment: `TMDB_API_KEY`.
 
-Optional: `PORT` (7000), `REQUEST_TIMEOUT_MS` (6500), `RESOLUTION_TIMEOUT_MS` (5700), `CACHE_TTL_SECONDS` (21600), `CACHE_MAX_ENTRIES` (1000).
+Optional: `PORT` (7000), `REQUEST_TIMEOUT_MS` (6500), `RESOLUTION_TIMEOUT_MS` (5700), `CACHE_TTL_SECONDS` (21600), `CACHE_MAX_ENTRIES` (1000), `PLAYBACK_REGION` (two-letter ISO country code; `RO` for Romania).
+
+When configured, Tenrai's explicit `region_restriction.allowed/blocked` metadata and YouTube's country-scoped availability response are used to reject trailers unavailable in that market. Country-scoped verification is cached separately per region. IMDb direct CDN URLs receive a small ranged accessibility check; explicit access-denied or missing responses are rejected so the resolver can continue to Tenrai/TMDB. Identity enrichment runs alongside IMDb and identical mapping requests are coalesced during catalog bursts.
 
 ## Development
 
