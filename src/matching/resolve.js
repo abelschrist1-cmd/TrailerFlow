@@ -205,9 +205,33 @@ export async function resolveTrailer({
   })();
 
   const tmdbAfterEnrichment = (async () => {
-    if (tmdbPromise) return tmdbPromise;
+    if (!tmdbPromise) {
+      await enrichmentPromise;
+      return startTmdb(true) || [];
+    }
+
+    const initialItems = await tmdbPromise;
     await enrichmentPromise;
-    return startTmdb(true) || [];
+    const discoveredNewTmdbId = Boolean(
+      resolved.tmdbId && resolved.tmdbId !== parsed.tmdbId
+    );
+    if (!discoveredNewTmdbId || !tmdbProvider) return initialItems;
+
+    // An IMDb/TVDB lookup can miss even when an exact Kitsu crosswalk later
+    // supplies the canonical TMDB ID. Retry only when the first pass has no
+    // verified HD candidate and enrichment discovered a different TMDB ID.
+    const initialVerifiedHeight = initialItems.reduce((best, item) =>
+      item.qualityVerified === true ? Math.max(best, Number(item.height) || 0) : best, 0);
+    if (initialVerifiedHeight >= 720) return initialItems;
+
+    const enrichedItems = await runProvider(
+      "TMDB enriched fallback", tmdbProvider, "TMDB", { ...resolved, type }, budgets.tmdb
+    );
+    const enrichedVerifiedHeight = enrichedItems.reduce((best, item) =>
+      item.qualityVerified === true ? Math.max(best, Number(item.height) || 0) : best, 0);
+    return enrichedVerifiedHeight > initialVerifiedHeight || !initialItems.length
+      ? enrichedItems.length ? enrichedItems : initialItems
+      : initialItems;
   })();
 
   // Tenrai is gated by a confirmed MAL ID, never by title guessing.
