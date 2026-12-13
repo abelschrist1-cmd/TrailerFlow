@@ -225,3 +225,20 @@ test("regular titles never receive a Tenrai choice but still receive TMDB backup
   });
   assert.deepEqual(result.streams.map(stream => stream.title.split(" ·")[0]), ["IMDb", "TMDB"]);
 });
+
+test("TMDB-only metadata IDs are translated to IMDb before the primary trailer lookup", async () => {
+  const calls = [];
+  const result = await resolveTrailer({
+    parsed: { imdbId: null, tmdbId: "1242898", tvdbId: null, kitsuId: null, malId: null, anilistId: null, anidbId: null, season: null, episode: null },
+    type: "movie",
+    identifierResolver: {
+      resolveImdbId: async value => { calls.push("TMDB external IDs"); return { ...value, imdbId: "tt1234567" }; },
+      resolve: async value => { calls.push("full enrichment"); return value; }
+    },
+    imdbProvider: { resolve: async value => { calls.push("IMDb " + value.imdbId); return [{ source: "IMDb", ytId: "abcdefghijk", title: "Clayface trailer" }]; } },
+    tmdbProvider: { resolve: async () => { calls.push("TMDB videos"); return []; } }
+  });
+  assert.deepEqual(calls, ["TMDB external IDs", "IMDb tt1234567", "full enrichment", "TMDB videos"]);
+  assert.equal(result.source, "IMDb");
+  assert.equal(result.streams[0].ytId, "abcdefghijk");
+});
