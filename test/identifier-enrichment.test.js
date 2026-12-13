@@ -391,3 +391,25 @@ test("concurrent identifier requests coalesce the same exact Kitsu mapping fetch
   assert.equal(fetchCalls, 1);
   assert.equal(resolver.getStats().deduplicatedFetches, 1);
 });
+
+
+test("TMDB movie metadata IDs resolve their exact IMDb ID through external_ids", async () => {
+  const calls = [];
+  const resolver = createIdentifierResolver({
+    tmdbApiKey: "test-key",
+    fetchImpl: async url => {
+      const parsed = new URL(url);
+      calls.push(parsed);
+      assert.equal(parsed.pathname, "/3/movie/1242898/external_ids");
+      assert.equal(parsed.searchParams.get("api_key"), "test-key");
+      return { ok: true, json: async () => ({ imdb_id: "tt1234567", tvdb_id: null }) };
+    }
+  });
+  const result = await resolver.resolveImdbId({
+    imdbId: null, tmdbId: "1242898", tvdbId: null
+  }, "movie");
+  assert.equal(result.imdbId, "tt1234567");
+  assert.equal(result.tmdbId, "1242898");
+  assert.equal(calls.length, 1);
+  assert.equal(resolver.getStats().tmdbExternalIdLookups, 1);
+});
