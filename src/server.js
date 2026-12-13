@@ -355,12 +355,13 @@ export function createTrailerFlowServer({
         recordResolutionDiagnostic({ requestId, requestedId: encodedId.slice(0, 128), identifiers: null, type, source: null, streams: [], durationMs: Math.round(performance.now() - requestStartedAt) });
         return sendJson(res, { streams: [] }, 60, 200, null, true);
       }
-      const requestedId = parsed.imdbId ||
+      const requestedBaseId = parsed.imdbId ||
         (parsed.tmdbId ? "tmdb:" + parsed.tmdbId :
           parsed.tvdbId ? "tvdb:" + parsed.tvdbId :
             parsed.kitsuId ? "kitsu:" + parsed.kitsuId :
               parsed.malId ? "mal:" + parsed.malId :
-                parsed.anilistId ? "anilist:" + parsed.anilistId : "anidb:" + parsed.anidbId) +
+                parsed.anilistId ? "anilist:" + parsed.anilistId : "anidb:" + parsed.anidbId);
+      const requestedId = requestedBaseId +
         (parsed.season !== null && parsed.episode !== null ? ":" + parsed.season + ":" + parsed.episode : "");
 
       const sourceId = parsed.imdbId || (parsed.tmdbId ? "tmdb:" + parsed.tmdbId :
