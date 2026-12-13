@@ -186,8 +186,9 @@ export async function resolveTrailer({
 
   // Start TMDB immediately whenever the incoming metadata has a usable ID.
   let tmdbPromise = null;
-  const startTmdb = () => {
+  const startTmdb = (afterEnrichment = false) => {
     if (tmdbPromise || !tmdbProvider) return tmdbPromise;
+    if (!afterEnrichment && !(resolved.tmdbId || resolved.imdbId || resolved.tvdbId)) return null;
     tmdbPromise = runProvider("TMDB", tmdbProvider, "TMDB", { ...resolved, type }, budgets.tmdb);
     return tmdbPromise;
   };
@@ -206,7 +207,7 @@ export async function resolveTrailer({
   const tmdbAfterEnrichment = (async () => {
     if (tmdbPromise) return tmdbPromise;
     await enrichmentPromise;
-    return startTmdb() || [];
+    return startTmdb(true) || [];
   })();
 
   // Tenrai is gated by a confirmed MAL ID, never by title guessing.
