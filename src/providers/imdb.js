@@ -253,8 +253,8 @@ export async function selectPlayback(video, fetchImpl, externalSignal) {
     candidate,
     available: await inspectDirectPlaybackUrl(candidate.url, fetchImpl, externalSignal)
   })));
-  const best = mp4Checks.find(item => item.available !== false)?.candidate || null;
-  const bestHeight = best?.height || 0;
+  let best = mp4Checks.find(item => item.available !== false)?.candidate || null;
+  let bestHeight = best?.height || 0;
   let unknownFallback = video.encodings.find(item => item.height === 0 && item.mp4) || null;
   if (!best && unknownFallback) {
     const available = await inspectDirectPlaybackUrl(unknownFallback.url, fetchImpl, externalSignal);
