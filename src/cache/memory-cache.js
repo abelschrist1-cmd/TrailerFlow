@@ -8,9 +8,10 @@ export class MemoryCache {
     this.maxEntries = Math.max(1, Number(maxEntries) || 1000);
     this.now = now;
   }
-  get(key) {
+  getWithTtl(key) {
     const entry = this.#entries.get(key);
-    if (!entry || entry.expiresAt <= this.now()) {
+    const now = this.now();
+    if (!entry || entry.expiresAt <= now) {
       if (entry) this.#entries.delete(key);
       this.#misses += 1;
       return undefined;
@@ -18,7 +19,13 @@ export class MemoryCache {
     this.#entries.delete(key);
     this.#entries.set(key, entry);
     this.#hits += 1;
-    return entry.value;
+    return {
+      value: entry.value,
+      ttlSeconds: Math.max(0, Math.floor((entry.expiresAt - now) / 1000))
+    };
+  }
+  get(key) {
+    return this.getWithTtl(key)?.value;
   }
   set(key, value, ttlSeconds = this.ttlMs / 1000) {
     const ttl = Number(ttlSeconds);
