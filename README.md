@@ -14,7 +14,7 @@ There is no KinoCheck integration, request, fallback, website card, status entry
 
 ## Playback contract
 
-The addon responds to `/stream/{type}/{videoId}.json` with the standard Stremio/Nuvio stream envelope and returns exactly one stream. YouTube IDs use the native `ytId` field; direct file results use `url`. Nuvio resolves YouTube playback on the device.
+The addon responds to `/stream/{type}/{videoId}.json` with the standard Stremio/Nuvio stream envelope and returns up to three ordered stream choices: IMDb first, Tenrai for exact-mapped anime only, then TMDB. Each provider contributes at most one playable candidate, and duplicate YouTube IDs or direct URLs are removed. YouTube IDs use the native `ytId` field; direct file results use `url`. Nuvio resolves YouTube playback on the device.
 
 A server-side preflight cannot guarantee that a video will play in the viewer's country/account/device. If a local playback restriction appears only after Nuvio starts playback, the addon cannot observe that failure because the current stream contract provides no playback-failure callback. In that case the server cannot automatically switch trailers after playback has begun.
 
@@ -34,7 +34,7 @@ For series requests with both season and episode numbers, TMDB is queried in rel
 - Keep genuinely unknown resolution eligible when the playback identifier is valid; label it as unverified.
 - Inspect YouTube candidates for the configured playback region before selecting them. Geo restrictions for that region are rejected; age/account checks remain inconclusive.
 - Treat final player/device playback as authoritative; a server-side preflight cannot guarantee playback after the device opens a stream.
-- Return one stream only; never mix provider results.
+- Return a compact, ordered fallback pack (maximum three choices); never return duplicate video IDs or URLs.
 
 ## Time budget
 
