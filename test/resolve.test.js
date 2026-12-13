@@ -218,7 +218,7 @@ test("duplicate trailer IDs across providers are returned only once", async () =
 test("regular titles never receive a Tenrai choice but still receive TMDB backup after IMDb", async () => {
   const result = await resolveTrailer({
     parsed: ids(), type: "movie",
-    imdbProvider: { resolve: async () => [{ source: "IMDb", ytId: "aaaaaaaaaaa" }] },
+    imdbProvider: { resolve: async () => [{ source: "IMDb", ytId: "aaaaaaaaaaa", height: 1080, qualityVerified: true }] },
     identifierResolver: { resolve: async value => value },
     tenraiProvider: { resolve: async () => [{ source: "Tenrai", ytId: "bbbbbbbbbbb" }] },
     tmdbProvider: { resolve: async () => [{ source: "TMDB", ytId: "ccccccccccc" }] }
