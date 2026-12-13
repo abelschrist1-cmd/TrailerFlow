@@ -248,7 +248,7 @@ export function createIdentifierResolver({
         result.tmdbId = await tmdbFind(result.tvdbId, "tvdb_id", type, signal).catch(() => null);
       }
 
-      let kitsuId = positiveId(result.kitsuId);
+      let kitsuId = positiveId(result.kitsuId) || positiveId(imdbKitsuId);
       // Exact provider-ID crosswalks only; never title-search or guess.
       // Prefer the canonical TMDB mapping, then anime-native identifiers.
       if (!kitsuId && result.tmdbId) kitsuId = await findKitsuAnimeId("tmdb", result.tmdbId, type, signal).catch(() => null);
