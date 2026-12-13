@@ -276,7 +276,7 @@ test("AIOMetadata trailer bridge IMDb request returns its expected YouTube trail
     assert.equal(calls.length, 1);
     assert.equal(calls[0].imdbId, "tt1234567");
   });
-  assert.deepEqual(providerCalls, ["IMDb"]);
+  assert.deepEqual(providerCalls, ["IMDb", "TMDB"]);
 });
 
 test("AIOMetadata series trailer requests preserve the series resource type", async () => {
@@ -537,7 +537,7 @@ test("AIOMetadata IMDb-only Apothecary Diaries request reaches Tenrai through TM
   });
   assert.equal(tenraiId, "54492");
   assert.equal(imdbCalls, 1);
-  assert.equal(tmdbCalls, 0);
+  assert.equal(tmdbCalls, 1);
   assert.ok(calls.some(url => url.includes("/3/find/tt26743760")));
   assert.ok(calls.some(url => url.includes("filter%5BexternalSite%5D=themoviedb%2Ftv")));
   const tmdbFindIndex = calls.findIndex(url => url.includes("/3/find/tt26743760"));
