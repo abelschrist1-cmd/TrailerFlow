@@ -183,7 +183,8 @@ export function createIdentifierResolver({
     }
     // Do not turn a transient upstream failure into a long-lived "not anime"
     // answer. Only cache a negative result when every mapping lookup completed.
-    if (!lookupFailed) cacheSet(cacheKey, null, 15 * 60 * 1000);
+    if (lookupFailed) throw new Error("Kitsu mapping lookup failed");
+    cacheSet(cacheKey, null, 15 * 60 * 1000);
     return null;
   }
 
