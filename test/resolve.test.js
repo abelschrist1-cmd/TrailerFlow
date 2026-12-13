@@ -20,7 +20,7 @@ test("IMDb is always attempted first and wins with a playable direct file", asyn
     tmdbProvider: { resolve: async () => { calls.push("TMDB"); return []; } }
   });
   assert.equal(result.source, "IMDb");
-  assert.deepEqual(calls, ["IMDb"]);
+  assert.deepEqual(calls, ["IMDb", "TMDB"]);
   assert.equal(result.streams.length, 1);
   assert.match(result.streams[0].url, /^https:\/\//);
 });
@@ -68,7 +68,7 @@ test("confirmed anime uses IMDb then Tenrai then TMDB", async () => {
     tmdbProvider: { resolve: async () => { calls.push("TMDB"); return []; } }
   });
   assert.equal(result.source, "Tenrai");
-  assert.deepEqual(calls, ["enrichment", "IMDb", "Tenrai"]);
+  assert.deepEqual(calls, ["enrichment", "IMDb", "Tenrai", "TMDB"]);
   assert.equal(result.streams[0].ytId, "abcdefghijk");
 });
 
@@ -106,7 +106,7 @@ test("IMDb ID enrichment starts concurrently and completes before anime fallback
     tenraiProvider: { resolve: async ({ malId }) => { calls.push("Tenrai:" + malId); return []; } },
     tmdbProvider: { resolve: empty }
   });
-  assert.deepEqual(calls, ["IDs", "IMDb", "Tenrai:16498"]);
+  assert.deepEqual(calls, ["IDs", "IMDb", "Tenrai:16498", "TMDB"]);
 });
 
 test("direct external IDs are enriched once and retain the full IMDb fallback budget", async () => {
