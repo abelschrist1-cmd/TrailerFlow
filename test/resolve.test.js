@@ -188,3 +188,40 @@ test("an unavailable IMDb result continues through exact anime mapping, Tenrai, 
   assert.equal(result.source, "TMDB");
   assert.equal(result.streams[0].ytId, "abcdefghijk");
 });
+
+
+test("successful providers are returned as ordered IMDb, Tenrai, and TMDB choices", async () => {
+  const result = await resolveTrailer({
+    parsed: ids(), type: "series",
+    imdbProvider: { resolve: async () => [{ source: "IMDb", ytId: "aaaaaaaaaaa", title: "IMDb official" }] },
+    identifierResolver: { resolve: async value => ({ ...value, malId: "16498" }) },
+    tenraiProvider: { resolve: async () => [{ source: "Tenrai", ytId: "bbbbbbbbbbb", title: "Tenrai anime" }] },
+    tmdbProvider: { resolve: async () => [{ source: "TMDB", ytId: "ccccccccccc", title: "TMDB official" }] }
+  });
+  assert.deepEqual(result.streams.map(stream => stream.title.split(" ·")[0]), ["IMDb", "Tenrai", "TMDB"]);
+  assert.deepEqual(result.streams.map(stream => stream.ytId), ["aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc"]);
+  assert.equal(result.streams.length, 3);
+});
+
+test("duplicate trailer IDs across providers are returned only once", async () => {
+  const result = await resolveTrailer({
+    parsed: ids(), type: "series",
+    imdbProvider: { resolve: async () => [{ source: "IMDb", ytId: "aaaaaaaaaaa" }] },
+    identifierResolver: { resolve: async value => ({ ...value, malId: "16498" }) },
+    tenraiProvider: { resolve: async () => [{ source: "Tenrai", ytId: "aaaaaaaaaaa" }] },
+    tmdbProvider: { resolve: async () => [{ source: "TMDB", ytId: "ccccccccccc" }] }
+  });
+  assert.deepEqual(result.streams.map(stream => stream.ytId), ["aaaaaaaaaaa", "ccccccccccc"]);
+  assert.deepEqual(result.streams.map(stream => stream.title.split(" ·")[0]), ["IMDb", "TMDB"]);
+});
+
+test("regular titles never receive a Tenrai choice but still receive TMDB backup after IMDb", async () => {
+  const result = await resolveTrailer({
+    parsed: ids(), type: "movie",
+    imdbProvider: { resolve: async () => [{ source: "IMDb", ytId: "aaaaaaaaaaa" }] },
+    identifierResolver: { resolve: async value => value },
+    tenraiProvider: { resolve: async () => [{ source: "Tenrai", ytId: "bbbbbbbbbbb" }] },
+    tmdbProvider: { resolve: async () => [{ source: "TMDB", ytId: "ccccccccccc" }] }
+  });
+  assert.deepEqual(result.streams.map(stream => stream.title.split(" ·")[0]), ["IMDb", "TMDB"]);
+});
