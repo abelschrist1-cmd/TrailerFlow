@@ -41,6 +41,17 @@ test("empty primaryVideos is a definitive missing result", () => {
   assert.deepEqual(parseImdbGraphql({data:{title:{primaryVideos:{edges:[]}}}}), {status:"missing"});
 });
 
+test("IMDb uses partial GraphQL video data when unrelated fields report errors", () => {
+  const result = parseImdbGraphql({
+    errors: [{ message: "nonessential field failed" }],
+    data: { title: { primaryVideos: { edges: [
+      { node: { id: "vi123456789", playbackURLs: [enc("DEF_1080p")] } }
+    ] } } }
+  });
+  assert.equal(result.status, "found");
+  assert.equal(result.video.id, "vi123456789");
+});
+
 test("GraphQL operation errors remain pending so the public-page fallback can run", () => {
   assert.deepEqual(parseImdbGraphql({errors:[{message:"field unavailable"}]}), {status:"pending"});
 });
