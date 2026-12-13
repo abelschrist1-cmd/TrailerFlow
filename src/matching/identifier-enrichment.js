@@ -225,17 +225,25 @@ export function createIdentifierResolver({
 
       const suppliedIds = { imdbId: parsed.imdbId || null, tmdbId: parsed.tmdbId || null, tvdbId: parsed.tvdbId || null };
       const result = { ...parsed, identityConflicts: [] };
-      const aniListIds = result.anilistId && !result.malId
-        ? await aniListCrosswalk(result, signal)
-        : {};
+
+      // Exact IMDb→TMDB and IMDb→Kitsu crosswalks are independent. Run them
+      // together so a short addon deadline does not serialize anime detection
+      // behind a second network round-trip.
+      const aniListPromise = result.anilistId && !result.malId
+        ? aniListCrosswalk(result, signal).catch(() => ({}))
+        : Promise.resolve({});
+      const imdbKitsuPromise = !result.kitsuId && result.imdbId
+        ? findKitsuAnimeId("imdb", result.imdbId, type, signal).catch(() => null)
+        : Promise.resolve(null);
+      const tmdbFindPromise = !result.tmdbId && result.imdbId
+        ? tmdbFind(result.imdbId, "imdb_id", type, signal).catch(() => null)
+        : Promise.resolve(null);
+      const [aniListIds, imdbKitsuId, foundTmdbId] = await Promise.all([
+        aniListPromise, imdbKitsuPromise, tmdbFindPromise
+      ]);
       if (!result.anilistId && aniListIds.anilistId) result.anilistId = aniListIds.anilistId;
       if (!result.malId && aniListIds.malId) result.malId = aniListIds.malId;
-
-      // Resolve the canonical TMDB identity first. This is the first
-      // fallback after IMDb and must not wait behind anime-only crosswalk calls.
-      if (!result.tmdbId && result.imdbId) {
-        result.tmdbId = await tmdbFind(result.imdbId, "imdb_id", type, signal).catch(() => null);
-      }
+      if (!result.tmdbId && foundTmdbId) result.tmdbId = foundTmdbId;
       if (!result.tmdbId && result.tvdbId && type === "series") {
         result.tmdbId = await tmdbFind(result.tvdbId, "tvdb_id", type, signal).catch(() => null);
       }
@@ -247,7 +255,6 @@ export function createIdentifierResolver({
       if (!kitsuId && result.malId) kitsuId = await findKitsuAnimeId("mal", result.malId, type, signal).catch(() => null);
       if (!kitsuId && result.anilistId) kitsuId = await findKitsuAnimeId("anilist", result.anilistId, type, signal).catch(() => null);
       if (!kitsuId && result.anidbId) kitsuId = await findKitsuAnimeId("anidb", result.anidbId, type, signal).catch(() => null);
-      if (!kitsuId && result.imdbId) kitsuId = await findKitsuAnimeId("imdb", result.imdbId, type, signal).catch(() => null);
       if (!kitsuId && result.tvdbId && type === "series") kitsuId = await findKitsuAnimeId("tvdb", result.tvdbId, type, signal).catch(() => null);
 
       if (kitsuId) {
@@ -264,7 +271,11 @@ export function createIdentifierResolver({
         }
       }
 
-      if (result.tmdbId && (!result.imdbId || !result.tvdbId || suppliedIds.imdbId)) {
+      const needsExternalIds = result.tmdbId && (
+        (!suppliedIds.imdbId && (!result.imdbId || !result.tvdbId)) ||
+        (suppliedIds.imdbId && suppliedIds.tmdbId)
+      );
+      if (needsExternalIds) {
         const ids = await tmdbExternalIds(result.tmdbId, type, signal).catch(() => ({}));
         if (result.imdbId && ids.imdbId && result.imdbId !== ids.imdbId) {
           // A TMDB crosswalk that names a different IMDb title is unsafe.
