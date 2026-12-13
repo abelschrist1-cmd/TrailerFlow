@@ -334,12 +334,14 @@ export function createTrailerFlowServer({
               parsed.anilistId ? "anilist:" + parsed.anilistId :
                 "anidb:" + parsed.anidbId);
       const cacheKey = [type, sourceId, parsed.season ?? "", parsed.episode ?? ""].join(":");
-      const cachedEntry = typeof cacheStore.getWithTtl === "function"
-        ? cacheStore.getWithTtl(cacheKey)
-        : null;
-      const cached = cachedEntry ? cachedEntry.value : cachedEntry === undefined
-        ? (typeof cacheStore.getWithTtl === "function" ? undefined : cacheStore.get(cacheKey))
-        : undefined;
+      let cachedEntry;
+      let cached;
+      if (typeof cacheStore.getWithTtl === "function") {
+        cachedEntry = cacheStore.getWithTtl(cacheKey);
+        cached = cachedEntry?.value;
+      } else {
+        cached = cacheStore.get(cacheKey);
+      }
       if (cached !== undefined) {
         const remainingTtl = cachedEntry?.ttlSeconds;
         recordResolutionDiagnostic({
