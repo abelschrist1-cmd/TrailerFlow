@@ -88,3 +88,30 @@ test("TMDB-only IDs start video lookup while exact IMDb mapping is pending", asy
   assert.ok(events.includes("IMDb:tt1234567"));
   assert.deepEqual(result.streams.map(item => item.title.split(" ·")[0]), ["IMDb", "TMDB"]);
 });
+
+
+test("anime-native IDs are enriched before TMDB receives a lookup request", async () => {
+  const events = [];
+  const result = await resolveTrailer({
+    parsed: { imdbId: null, tmdbId: null, tvdbId: null, kitsuId: null, malId: "16498", anilistId: null, anidbId: null },
+    type: "series",
+    identifierResolver: {
+      resolve: async value => {
+        events.push("enrichment:start");
+        await delay(20);
+        events.push("enrichment:done");
+        return { ...value, tmdbId: "1429" };
+      }
+    },
+    imdbProvider: { resolve: async () => [] },
+    tenraiProvider: { resolve: async () => [] },
+    tmdbProvider: {
+      resolve: async ({ tmdbId }) => {
+        events.push("TMDB:" + tmdbId);
+        return [{ source: "TMDB", ytId: "ccccccccccc" }];
+      }
+    }
+  });
+  assert.ok(events.indexOf("enrichment:done") < events.indexOf("TMDB:1429"));
+  assert.equal(result.source, "TMDB");
+});
