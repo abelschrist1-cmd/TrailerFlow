@@ -268,27 +268,32 @@ export function createIdentifierResolver({
       const imdbKitsuPromise = !result.kitsuId && result.imdbId
         ? findKitsuAnimeId("imdb", result.imdbId, type, signal).catch(() => null)
         : Promise.resolve(null);
-      const tmdbFindPromise = !result.tmdbId && result.imdbId
-        ? tmdbFind(result.imdbId, "imdb_id", type, signal).catch(() => null)
+      const tvdbFindPromise = !result.tmdbId && result.tvdbId && type === "series"
+        ? tmdbFind(result.tvdbId, "tvdb_id", type, signal).catch(() => null)
         : Promise.resolve(null);
-      const [aniListIds, imdbKitsuId, foundTmdbId] = await Promise.all([
-        aniListPromise, imdbKitsuPromise, tmdbFindPromise
+      const [aniListIds, imdbKitsuId, foundTmdbId, foundTvdbTmdbId] = await Promise.all([
+        aniListPromise, imdbKitsuPromise, tmdbFindPromise, tvdbFindPromise
       ]);
       if (!result.anilistId && aniListIds.anilistId) result.anilistId = aniListIds.anilistId;
       if (!result.malId && aniListIds.malId) result.malId = aniListIds.malId;
       if (!result.tmdbId && foundTmdbId) result.tmdbId = foundTmdbId;
-      if (!result.tmdbId && result.tvdbId && type === "series") {
-        result.tmdbId = await tmdbFind(result.tvdbId, "tvdb_id", type, signal).catch(() => null);
-      }
+      if (!result.tmdbId && foundTvdbTmdbId) result.tmdbId = foundTvdbTmdbId;
 
-      let kitsuId = positiveId(result.kitsuId) || positiveId(imdbKitsuId);
       // Exact provider-ID crosswalks only; never title-search or guess.
-      // Prefer the canonical TMDB mapping, then anime-native identifiers.
-      if (!kitsuId && result.tmdbId) kitsuId = await findKitsuAnimeId("tmdb", result.tmdbId, type, signal).catch(() => null);
-      if (!kitsuId && result.malId) kitsuId = await findKitsuAnimeId("mal", result.malId, type, signal).catch(() => null);
-      if (!kitsuId && result.anilistId) kitsuId = await findKitsuAnimeId("anilist", result.anilistId, type, signal).catch(() => null);
-      if (!kitsuId && result.anidbId) kitsuId = await findKitsuAnimeId("anidb", result.anidbId, type, signal).catch(() => null);
-      if (!kitsuId && result.tvdbId && type === "series") kitsuId = await findKitsuAnimeId("tvdb", result.tvdbId, type, signal).catch(() => null);
+      // Probe all available IDs together so one slow mapping source cannot
+      // prevent anime-native identifiers from being discovered in time.
+      const mappingSources = [
+        ["tmdb", result.tmdbId],
+        ["mal", result.malId],
+        ["anilist", result.anilistId],
+        ["anidb", result.anidbId],
+        ["tvdb", type === "series" ? result.tvdbId : null]
+      ].filter(([, id]) => id);
+      const mappingResults = await Promise.all(mappingSources.map(([source, id]) =>
+        findKitsuAnimeId(source, id, type, signal).catch(() => null)
+      ));
+      const kitsuId = positiveId(result.kitsuId) || positiveId(imdbKitsuId) ||
+        mappingResults.find(id => positiveId(id)) || null;
 
       if (kitsuId) {
         result.kitsuId = kitsuId;
