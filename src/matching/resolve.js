@@ -95,7 +95,7 @@ export async function resolveTrailer({
 
   let enrichmentPromise = Promise.resolve();
   if (identifierResolver && typeof identifierResolver.resolve === "function") {
-    const began = Date.now();
+    const began = now();
     enrichmentPromise = (async () => {
       let error = null;
       try {
@@ -120,7 +120,7 @@ export async function resolveTrailer({
       }
       attempts.push({
         provider: "ID enrichment",
-        durationMs: Math.max(0, Date.now() - began),
+        durationMs: Math.max(0, now() - began),
         budgetMs: budgets.ids,
         outcome: error ? (/timeout|deadline|abort/i.test(safeMessage(error)) ? "timeout" : "error") : "completed",
         identifiers: {
@@ -139,7 +139,7 @@ export async function resolveTrailer({
   let imdbMappingPromise = Promise.resolve();
   if (!resolved.imdbId && resolved.tmdbId &&
       identifierResolver && typeof identifierResolver.resolveImdbId === "function") {
-    const began = Date.now();
+    const began = now();
     imdbMappingPromise = (async () => {
       let error = null;
       try {
@@ -164,7 +164,7 @@ export async function resolveTrailer({
       }
       attempts.push({
         provider: "TMDB external IDs",
-        durationMs: Math.max(0, Date.now() - began),
+        durationMs: Math.max(0, now() - began),
         budgetMs: budgets.ids,
         outcome: error ? (/timeout|deadline|abort/i.test(safeMessage(error)) ? "timeout" : "error") :
           resolved.imdbId ? "imdb_id_resolved" : "no_imdb_id",
