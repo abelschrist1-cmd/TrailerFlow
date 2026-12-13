@@ -371,12 +371,12 @@ test("verified IMDb trailer results are reused across repeated title and episode
   const second = await provider.resolve({ imdbId: "tt1234567" });
   assert.equal(first[0].height, 2160);
   assert.deepEqual(second, first);
-  assert.equal(fetchCalls, 1);
+  assert.equal(fetchCalls, 2, "GraphQL plus one ranged MP4 accessibility probe");
   assert.deepEqual(provider.getStats(), { cachedTitles: 1, cacheHits: 1 });
 
   now += 30 * 60_000;
   await provider.resolve({ imdbId: "tt1234567" });
-  assert.equal(fetchCalls, 2, "expired playback results must be fetched again");
+  assert.equal(fetchCalls, 4, "expired playback results must be fetched again");
 });
 
 
@@ -469,4 +469,25 @@ test("IMDb title-page fallback skips a broken first video page and finds the nex
   assert.equal(result[0].source, "IMDb");
   assert.match(result[0].url, /1080p\.mp4$/);
   assert.ok(calls.some(url => url.includes("/video/vi123456790/")));
+});
+
+
+test("IMDb skips a direct MP4 rejected by its ranged access check and tries the next HD rendition", async () => {
+  const requests = [];
+  const high = enc("DEF_2160p");
+  const lower = enc("DEF_1080p");
+  const selected = await selectPlayback({
+    id: "vi123456789",
+    encodings: [high, lower]
+  }, async (url, options) => {
+    requests.push({ url: String(url), options });
+    if (String(url).includes("2160p")) {
+      return { ok: false, status: 403, body: { cancel: async () => {} } };
+    }
+    return { ok: true, status: 206, body: { cancel: async () => {} } };
+  });
+  assert.equal(selected.height, 1080);
+  assert.equal(requests.length, 2);
+  assert.equal(requests[0].options.headers.range, "bytes=0-1");
+  assert.equal(requests[0].options.redirect, "error");
 });
