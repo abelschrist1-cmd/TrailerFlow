@@ -19,7 +19,13 @@ function reportedHeight(format) {
  * account-dependent statuses are inconclusive because the viewer's device,
  * not this server, performs the final YouTube playback resolution.
  */
-export function inspectPlayerResponse(payload) {
+function normalizeRegionCode(value) {
+  const code = String(value || "").trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) ? code : "";
+}
+
+export function inspectPlayerResponse(payload, { regionCode = "" } = {}) {
+  const targetRegion = normalizeRegionCode(regionCode);
   const status = payload?.playabilityStatus?.status;
   const videoDetails = payload?.videoDetails || {};
   const identity = {
@@ -30,6 +36,9 @@ export function inspectPlayerResponse(payload) {
   };
   if (!status) return { available: null, height: 0, reason: "missing-playability-status", ...identity };
   if (status !== "OK") {
+    if (status === "GEO_RESTRICTED" && targetRegion) {
+      return { available: false, height: 0, reason: status, regionCode: targetRegion, ...identity };
+    }
     if (REGION_OR_ACCOUNT_SENSITIVE.has(status)) {
       return { available: null, height: 0, reason: status, ...identity };
     }
@@ -58,9 +67,9 @@ export function inspectPlayerResponse(payload) {
 }
 
 /**
- * Best-effort, region-independent YouTube inspection. Never sends a gl
- * parameter and never rejects a candidate solely because the server's
- * network/account context cannot inspect it. Final playback is device-side.
+ * Best-effort YouTube inspection scoped to an optional playback country.
+ * Account-dependent failures remain inconclusive; the viewer's device still
+ * performs final playback resolution.
  */
 export function createYoutubeVerifier({
   fetchImpl = fetch,
@@ -69,8 +78,10 @@ export function createYoutubeVerifier({
   unknownCacheTtlMs = 30_000,
   unavailableCacheTtlMs = 60_000,
   maxCacheEntries = 2000,
-  now = Date.now
+  now = Date.now,
+  regionCode = ""
 } = {}) {
+  const defaultRegionCode = normalizeRegionCode(regionCode);
   const cache = new Map();
   const stats = { requests: 0, upstreamRequests: 0, cacheHits: 0, invalidIds: 0 };
 
@@ -95,18 +106,22 @@ export function createYoutubeVerifier({
     while (cache.size > maxCacheEntries) cache.delete(cache.keys().next().value);
   }
 
-  async function verifyYoutube(videoId, { signal: externalSignal } = {}) {
+  async function verifyYoutube(videoId, { signal: externalSignal, regionCode: requestedRegionCode } = {}) {
     stats.requests++;
     if (!/^[A-Za-z0-9_-]{11}$/.test(String(videoId || ""))) {
       stats.invalidIds++;
       return null;
     }
-    const cached = readCache(videoId);
+    const targetRegion = normalizeRegionCode(requestedRegionCode) || defaultRegionCode;
+    const cacheKey = (targetRegion || "GLOBAL") + ":" + videoId;
+    const cached = readCache(cacheKey);
     if (cached) return cached;
 
     const timeoutSignal = AbortSignal.timeout(timeoutMs);
     const signal = externalSignal ? AbortSignal.any([externalSignal, timeoutSignal]) : timeoutSignal;
     stats.upstreamRequests++;
+    const client = { clientName: "WEB", clientVersion: CLIENT_VERSION, hl: "en" };
+    if (targetRegion) client.gl = targetRegion;
     const response = await fetchImpl(PLAYER_ENDPOINT, {
       method: "POST",
       headers: {
@@ -114,15 +129,12 @@ export function createYoutubeVerifier({
         "origin": "https://www.youtube.com",
         "user-agent": "Mozilla/5.0"
       },
-      body: JSON.stringify({
-        videoId,
-        context: { client: { clientName: "WEB", clientVersion: CLIENT_VERSION, hl: "en" } }
-      }),
+      body: JSON.stringify({ videoId, context: { client } }),
       signal
     });
     if (!response.ok) throw new Error("YouTube player verification responded " + response.status);
-    const result = inspectPlayerResponse(await response.json());
-    if (!signal.aborted) writeCache(videoId, result);
+    const result = inspectPlayerResponse(await response.json(), { regionCode: targetRegion });
+    if (!signal.aborted) writeCache(cacheKey, result);
     return result;
   }
 
