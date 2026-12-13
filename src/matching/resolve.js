@@ -114,7 +114,7 @@ export async function resolveTrailer({
 
   // IMDb is always the primary source. Exact-ID enrichment runs alongside it.
   if (parsed.imdbId && imdbProvider) {
-    const reserve = MIN_TMDB_FALLBACK_BUDGET + budgets.tenrai;
+    const reserve = MIN_TMDB_FALLBACK_BUDGET + (parsed.malId ? budgets.tenrai : 0);
     const budget = allocate(remaining(started, deadlineMs, now), budgets.imdb, reserve);
     const imdbItems = await runProvider("IMDb", imdbProvider, "IMDb", { ...parsed, type }, budget);
     if (imdbItems.length) {
