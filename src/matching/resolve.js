@@ -186,9 +186,11 @@ export async function resolveTrailer({
 
   // Start TMDB immediately whenever the incoming metadata has a usable ID.
   let tmdbPromise = null;
+  let tmdbStartedWithTmdbId = null;
   const startTmdb = (afterEnrichment = false) => {
     if (tmdbPromise || !tmdbProvider) return tmdbPromise;
     if (!afterEnrichment && !(resolved.tmdbId || resolved.imdbId || resolved.tvdbId)) return null;
+    tmdbStartedWithTmdbId = resolved.tmdbId || null;
     tmdbPromise = runProvider("TMDB", tmdbProvider, "TMDB", { ...resolved, type }, budgets.tmdb);
     return tmdbPromise;
   };
@@ -213,7 +215,7 @@ export async function resolveTrailer({
     const initialItems = await tmdbPromise;
     await enrichmentPromise;
     const discoveredNewTmdbId = Boolean(
-      resolved.tmdbId && resolved.tmdbId !== parsed.tmdbId
+      resolved.tmdbId && resolved.tmdbId !== tmdbStartedWithTmdbId
     );
     if (!discoveredNewTmdbId || !tmdbProvider) return initialItems;
 
