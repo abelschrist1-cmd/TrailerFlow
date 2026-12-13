@@ -118,12 +118,28 @@ export function createTenraiProvider({
         return [];
       }
 
-      stats.inspectedCandidates += candidates.length;
-      const inspected = await Promise.all(candidates.map(async video => {
-        try { return [video.youtube_id, await inspectYoutube(video.youtube_id, { signal: requestSignal })]; }
+      // Tenrai gets a smaller resolver slice than TMDB. Keep its best-effort
+      // inspection strictly bounded so the 900ms anime-provider window cannot
+      // consume the minimum time reserved for the TMDB fallback.
+      const inspectionTargets = candidates.slice(0, 3);
+      stats.inspectedCandidates += inspectionTargets.length;
+      const inspectionController = new AbortController();
+      const inspectionSignal = AbortSignal.any([requestSignal, inspectionController.signal]);
+      const inspectionBudgetMs = Math.max(100, Math.min(500, (requestBudgetMs || budget) - 200));
+      let inspectionTimer;
+      const inspectionPromise = Promise.all(inspectionTargets.map(async video => {
+        try { return [video.youtube_id, await inspectYoutube(video.youtube_id, { signal: inspectionSignal })]; }
         catch { return [video.youtube_id, null]; }
       }));
-      const byId = new Map(inspected);
+      const inspected = await Promise.race([
+        inspectionPromise,
+        new Promise(resolve => {
+          inspectionTimer = setTimeout(() => resolve(null), inspectionBudgetMs);
+        })
+      ]);
+      if (inspectionTimer) clearTimeout(inspectionTimer);
+      if (!inspected) inspectionController.abort(new Error("Tenrai preflight budget elapsed"));
+      const byId = new Map(inspected || []);
       const eligible = candidates.filter(video => {
         const result = byId.get(video.youtube_id);
         if (result?.available === false) { stats.unavailableRejected++; return false; }
