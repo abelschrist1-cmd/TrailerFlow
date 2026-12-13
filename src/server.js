@@ -357,15 +357,21 @@ export function createTrailerFlowServer({
         });
         const streams = Array.isArray(result?.streams) ? result.streams : [];
         recordResolutionDiagnostic({ type, source: result?.source || null, streams, attempts: result?.attempts || [] });
-        const requestedTtl = Number(result?.cacheTtlSeconds) || 300;
+        const requestedTtl = Number(result?.cacheTtlSeconds);
         const cacheTtl = streams.length
-          ? Math.max(60, Math.min(appConfig.cacheTtlSeconds, requestedTtl))
+          ? (Number.isFinite(requestedTtl)
+            ? Math.max(0, Math.min(appConfig.cacheTtlSeconds, requestedTtl))
+            : appConfig.cacheTtlSeconds)
           : 45;
-        cacheStore.set(cacheKey, streams, cacheTtl);
+        // A signed direct-file URL can remain playable even when it is too
+        // close to expiry for safe caching. Never cache or advertise it beyond
+        // the provider's explicit safe TTL.
+        if (cacheTtl > 0) cacheStore.set(cacheKey, streams, cacheTtl);
         return { streams, cacheTtl };
       });
 
-      return sendJson(res, { streams: resolution.streams }, Math.min(resolution.cacheTtl, 300), 200, null, true);
+      return sendJson(res, { streams: resolution.streams }, Math.min(resolution.cacheTtl, 300), 200,
+        resolution.cacheTtl > 0 ? null : "no-store", true);
     } catch (error) {
       console.error("[request] " + (error instanceof Error ? error.message : "unexpected failure"));
       // Keep the addon's response contract stable for Nuvio even during
