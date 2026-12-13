@@ -77,3 +77,25 @@ test("TMDB excludes observed sub-HD candidates rather than presenting them as HD
   assert.deepEqual(result.map(item => item.ytId), ["lmnopqrstuv"]);
   assert.equal(result[0].qualityVerified, true);
 });
+
+
+test("verified HD outranks an unverified 4K title hint", async () => {
+  const provider = createTmdbProvider({
+    apiKey: "test-key",
+    fetchImpl: async () => ({ ok: true, json: async () => ({ results: [
+      { site: "YouTube", key: "abcdefghijk", type: "Trailer", name: "Official 4K Trailer", official: true },
+      { site: "YouTube", key: "lmnopqrstuv", type: "Trailer", name: "Official Trailer", official: true }
+    ] }) }),
+    inspectYoutube: async id => id === "abcdefghijk"
+      ? { available: null, height: 0, reason: "UNKNOWN" }
+      : { available: true, height: 720 }
+  });
+  const result = await provider.resolve({ tmdbId: "1396", type: "series", season: null });
+  assert.equal(result[0].ytId, "lmnopqrstuv");
+  assert.equal(result[0].qualityVerified, true);
+  assert.equal(result[0].height, 720);
+  assert.equal(result[1].ytId, "abcdefghijk");
+  assert.equal(result[1].qualityVerified, false);
+  assert.equal(result[1].height, 0);
+  assert.match(result[1].title, /UNVERIFIED fallback/);
+});
