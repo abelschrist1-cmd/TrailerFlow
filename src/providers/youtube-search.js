@@ -56,10 +56,9 @@ export function scoreTitleMatch(canonicalTitle, candidateTitle, candidateDescrip
   const allHits = expected.filter(token => allWords.has(token)).length;
   const titleCoverage = titleHits / expected.length;
   const totalCoverage = allHits / expected.length;
-  // The actual video title must carry the canonical identity. Descriptions
-  // are useful as supporting evidence, but can be SEO-stuffed by unrelated uploads.
-  if (titleCoverage < (expected.length === 1 ? 1 : 0.6)) return 0;
-  if (totalCoverage < 0.8) return 0;
+  // Require every meaningful canonical title word in the video title.
+  // Descriptions can be SEO-stuffed and must never complete a partial title.
+  if (titleCoverage !== 1 || totalCoverage !== 1) return 0;
 
   const extras = [...titleWords].filter(token =>
     !STOP_WORDS.has(token) && !TRAILER_WORDS.has(token) &&
