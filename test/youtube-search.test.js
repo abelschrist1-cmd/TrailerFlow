@@ -31,10 +31,11 @@ function videoItem(id, overrides = {}) {
   };
 }
 
-test("canonical title matching rejects unrelated sequels and reviews", () => {
+test("canonical title matching penalizes unrelated sequel titles and review uploads", () => {
   assert.ok(scoreTitleMatch("The Batman", "The Batman - Official Trailer") >= 70);
   assert.equal(scoreTitleMatch("The Batman", "Batman v Superman - Official Trailer"), 0);
-  assert.ok(scoreTitleMatch("The Batman", "Movie Review: The Batman") > 0);
+  assert.equal(scoreTitleMatch("The Batman", "Batman Returns - Official Trailer"), 0);
+  assert.ok(scoreTitleMatch("The Batman", "Movie Review: The Batman") > 0, "review wording is rejected by the upload-type filter");
 });
 
 test("region restrictions are checked against the configured playback country", () => {
