@@ -35,6 +35,8 @@ test("canonical title matching rejects sequel and review title mismatches", () =
   assert.ok(scoreTitleMatch("The Batman", "The Batman - Official Trailer") >= 70);
   assert.equal(scoreTitleMatch("The Batman", "Batman v Superman - Official Trailer"), 0);
   assert.equal(scoreTitleMatch("The Batman", "Batman Returns - Official Trailer"), 0);
+  assert.equal(scoreTitleMatch("A Silent Voice", "Official Trailer", "A Silent Voice official trailer"), 0);
+  assert.ok(scoreTitleMatch("A Silent Voice", "A Silent Voice - Official Trailer") >= 70);
   assert.equal(scoreTitleMatch("The Batman", "Movie Review: The Batman"), 0);
 });
 
