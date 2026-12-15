@@ -64,7 +64,7 @@ export function scoreTitleMatch(canonicalTitle, candidateTitle, candidateDescrip
     !STOP_WORDS.has(token) && !TRAILER_WORDS.has(token) &&
     !expected.includes(token) && !/^(?:19|20)\d{2}$/.test(token)
   );
-  const extraLimit = Math.max(1, Math.floor(expected.length * 0.75));
+  const extraLimit = expected.length <= 2 ? 0 : Math.floor(expected.length * 0.35);
   if (extras.length > extraLimit) return 0;
   return Math.round(titleCoverage * 70 + totalCoverage * 30 - Math.min(20, extras.length * 3));
 }
