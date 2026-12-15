@@ -267,10 +267,13 @@ export function createYoutubeSearchProvider({
 
   async function searchCandidates(metadata, { worldwide = false, signal, budget }) {
     if (!consumeSearchQuota()) return [];
-    const title = metadata.originalTitle && metadata.originalTitle.toLowerCase() !== metadata.title.toLowerCase()
-      ? metadata.title + " " + metadata.originalTitle
-      : metadata.title;
-    const query = [title, metadata.year, "official trailer"].filter(Boolean).join(" ");
+    const primaryQuery = [metadata.title, metadata.year, "official trailer"].filter(Boolean).join(" ");
+    const alternateQuery = metadata.originalTitle && metadata.originalTitle.toLowerCase() !== metadata.title.toLowerCase()
+      ? [metadata.originalTitle, metadata.year, "official trailer"].filter(Boolean).join(" ")
+      : "";
+    // The Data API supports OR terms; this keeps localized and original titles
+    // as alternatives instead of requiring both names in the same upload.
+    const query = alternateQuery ? primaryQuery + "|" + alternateQuery : primaryQuery;
     const params = {
       part: "snippet",
       q: query,
