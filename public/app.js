@@ -9,7 +9,7 @@ async function updateStatus(){
     if(!response.ok)throw new Error("Status request failed");
     const data=await response.json();
     if(!data||typeof data!=="object"||typeof data.ok!=="boolean")throw new Error("Invalid status payload");
-    const providers=data.providers||{},health=data.providerHealth||{},anime=health.tenrai||{},ids=health.identifierEnrichment||{},cache=data.performance?.cache||{};
+    const providers=data.providers||{},health=data.providerHealth||{},anime=health.tenrai||{},ids=health.identifierEnrichment||{},globalSearch=health.youtubeGlobalSearch||{},cache=data.performance?.cache||{};
     const online=data.ok===true;
     el("navState").textContent=online?"Online":"Degraded";
     el("service").textContent=online?"Operational":"Degraded";
@@ -23,6 +23,8 @@ async function updateStatus(){
       "TMDB "+(providers.tmdb?"configured":"not configured"),
       "Tenrai "+(providers.tenraiAnimeTrailers?"enabled":"unavailable"),
       "YouTube inspection "+(providers.youtubeResolutionInspection?"active":"unavailable"),
+      "YouTube Global "+(providers.youtubeGlobalSearch?"enabled":"not configured"),
+      "Global searches today: "+String(globalSearch.searchesToday??0)+"/"+String(globalSearch.dailySearchLimit??0),
       "Last anime outcome: "+String(anime.lastOutcome||"not reported").replaceAll("_"," ")
     ];
     el("providersDetail").textContent=detail.join(" · ");
