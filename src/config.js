@@ -13,6 +13,8 @@ function integerEnv(name, fallback, min, max) {
 export const config = Object.freeze({
   port: integerEnv("PORT", 7000, 1, 65535),
   tmdbApiKey: String(process.env.TMDB_API_KEY || "").trim(),
+  youtubeApiKey: String(process.env.YOUTUBE_API_KEY || "").trim(),
+  youtubeDailySearchLimit: Math.min(100, integerEnv("YOUTUBE_DAILY_SEARCH_LIMIT", 60, 0, 1000)),
   playbackRegion: (() => {
     const value = String(process.env.PLAYBACK_REGION || "").trim().toUpperCase();
     if (value && !/^[A-Z]{2}$/.test(value)) throw new Error("PLAYBACK_REGION must be a two-letter ISO country code");
