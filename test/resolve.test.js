@@ -208,6 +208,30 @@ test("successful providers are returned as ordered IMDb, Tenrai, and TMDB choice
   assert.equal(result.streams.length, 3);
 });
 
+
+test("YouTube Global waits for exact ID enrichment and appends two distinct fallback choices", async () => {
+  let seen = null;
+  const result = await resolveTrailer({
+    parsed: { ...ids(), tmdbId: null }, type: "movie",
+    imdbProvider: { resolve: async () => [] },
+    identifierResolver: { resolve: async value => ({ ...value, tmdbId: "603" }) },
+    tmdbProvider: { resolve: async () => [] },
+    youtubeSearchProvider: {
+      resolve: async value => {
+        seen = { ...value };
+        return [
+          { source: "YouTube Global", ytId: "ddddddddddd", title: "1080p verified official trailer" },
+          { source: "YouTube Global", ytId: "eeeeeeeeeee", title: "720p verified alternate trailer" }
+        ];
+      }
+    }
+  });
+  assert.equal(seen.tmdbId, "603");
+  assert.deepEqual(result.streams.map(item => item.ytId), ["ddddddddddd", "eeeeeeeeeee"]);
+  assert.deepEqual(result.streams.map(item => item.title.split(" ·")[0]), ["YouTube Global", "YouTube Global"]);
+  assert.equal(result.source, "YouTube Global");
+});
+
 test("duplicate trailer IDs across providers are returned only once", async () => {
   const result = await resolveTrailer({
     parsed: ids(), type: "series",

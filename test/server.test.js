@@ -30,7 +30,7 @@ test("manifest advertises Nuvio stream resource and supported ID prefixes", asyn
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("cache-control"), "no-store");
     const manifest = await response.json();
-    assert.equal(manifest.version, "5.4.3");
+    assert.equal(manifest.version, "5.5.0");
     assert.equal(manifest.id, "com.trailerflow.nuvio");
     assert.deepEqual(manifest.types, ["movie", "series"]);
     assert.ok(manifest.resources.some(resource =>
@@ -196,6 +196,48 @@ test("Nuvio movie stream route returns the exact streams envelope", async () => 
   });
 });
 
+
+test("YouTube Global is an exact-ID gated fallback and contributes two ordered choices", async () => {
+  let searchIdentity = null;
+  const appConfig = {
+    ...config,
+    tmdbApiKey: "tmdb-test-key",
+    youtubeApiKey: "youtube-test-key",
+    youtubeDailySearchLimit: 60,
+    resolutionTimeoutMs: 5700,
+    cacheTtlSeconds: 600
+  };
+  const youtubeSearchProvider = {
+    timeoutMs: 100,
+    getStats: () => ({ enabled: true, lastOutcome: "regional_or_worldwide_hd_candidates_found", searchesToday: 2, dailySearchLimit: 60 }),
+    resolve: async parsed => {
+      searchIdentity = { imdbId: parsed.imdbId, tmdbId: parsed.tmdbId, type: parsed.type };
+      return [
+        { source: "YouTube Global", name: "TrailerPlus · YouTube Global", title: "YouTube Global · 1080p verified · Official Trailer", ytId: "ddddddddddd" },
+        { source: "YouTube Global", name: "TrailerPlus · YouTube Global", title: "YouTube Global · 720p verified · International Trailer", ytId: "eeeeeeeeeee" }
+      ];
+    }
+  };
+  await withServer({
+    appConfig,
+    identifierResolver: { resolve: async parsed => ({ ...parsed, tmdbId: "603" }) },
+    imdbProvider: { timeoutMs: 100, resolve: async () => [] },
+    tmdbProvider: { timeoutMs: 100, resolve: async () => [] },
+    youtubeSearchProvider
+  }, async base => {
+    const response = await fetch(base + "/stream/movie/tt1234567.json");
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.deepEqual(payload.streams.map(item => item.ytId), ["ddddddddddd", "eeeeeeeeeee"]);
+    assert.ok(payload.streams.every(item => item.name === "TrailerPlus · YouTube Global"));
+    const status = await (await fetch(base + "/api/status")).json();
+    assert.equal(status.providers.youtubeGlobalSearch, true);
+    assert.equal(status.providerHealth.youtubeGlobalSearch.searchesToday, 2);
+    assert.equal(status.resolutionPolicy.maxStreamsPerRequest, 5);
+  });
+  assert.deepEqual(searchIdentity, { imdbId: "tt1234567", tmdbId: "603", type: "movie" });
+});
+
 test("malformed IDs return a clean empty Nuvio stream response", async () => {
   await withServer({}, async base => {
     const response = await fetch(base + "/stream/movie/not-a-valid-id.json");
@@ -212,17 +254,20 @@ test("status endpoint reports provider-specific resolution policy", async () => 
     const manifestResponse = await fetch(base + "/manifest.json", { cache: "no-store" });
     const manifest = await manifestResponse.json();
     assert.equal(status.version, manifest.version);
-    assert.equal(status.version, "5.4.3");
-    assert.equal(status.resolutionPolicy.fallback, "Confirmed anime: Tenrai → TMDB; regular content: TMDB");
-    assert.deepEqual(status.resolutionPolicy.providerOrder, ["IMDb", "Tenrai (confirmed anime only)", "TMDB"]);
+    assert.equal(status.version, "5.5.0");
+    assert.equal(status.resolutionPolicy.fallback, "Confirmed anime: Tenrai → TMDB → YouTube Global; regular content: TMDB → YouTube Global");
+    assert.deepEqual(status.resolutionPolicy.providerOrder, ["IMDb", "Tenrai (confirmed anime only)", "TMDB", "YouTube Global"]);
     assert.equal(status.providers.tenraiAnimeTrailers, true);
+    assert.equal(typeof status.providers.youtubeGlobalSearch, "boolean");
+    assert.ok(status.providerHealth.youtubeGlobalSearch);
+    assert.equal(status.providerHealth.youtubeGlobalSearch.lastOutcome, "not_requested");
     assert.ok(status.providerHealth.imdb);
     assert.ok(status.providerHealth.identifierEnrichment);
     assert.ok(status.providerHealth.tenrai);
     assert.equal(status.providerHealth.tenrai.lastOutcome, "not_requested");
     assert.equal(status.resolutionPolicy.tenraiAnimeRejectsConfirmedHeightAtOrBelow, 480);
     assert.equal(status.resolutionPolicy.tenraiAnimeAllowsUnknownResolution, true);
-    assert.equal(status.resolutionPolicy.maxStreamsPerRequest, 3);
+    assert.equal(status.resolutionPolicy.maxStreamsPerRequest, 5);
     assert.equal(status.resolutionPolicy.mixesProviders, true);
     assert.equal(status.resolutionPolicy.imdbPreferredVerifiedHeight, 1080);
     assert.equal(status.resolutionPolicy.imdbAllowsUnknownResolution, true);

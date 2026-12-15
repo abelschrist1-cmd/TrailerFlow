@@ -1,6 +1,6 @@
 import { resolveWithDeadline } from "./provider-deadline.js";
 
-const BUDGET = Object.freeze({ imdb: 2500, ids: 1600, tmdb: 2300, tenrai: 900 });
+const BUDGET = Object.freeze({ imdb: 2500, ids: 1600, tmdb: 2300, tenrai: 900, youtubeSearch: 2200 });
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
 
 function sourceTitle(value, source) {
@@ -56,11 +56,13 @@ function mergeIdentifiers(current, incoming) {
 /**
  * IMDb and TMDB are independent lookups and run concurrently. Exact ID
  * enrichment runs alongside them; Tenrai starts as soon as a confirmed MAL
- * identity is available. The final stream list remains IMDb, Tenrai, TMDB.
+ * identity is available. YouTube Global searches exact TMDB identity metadata
+ * after enrichment and supplies additional region-checked fallback choices.
  */
 export async function resolveTrailer({
   parsed, type, imdbProvider, tmdbProvider,
-  identifierResolver = null, tenraiProvider = null, deadlineMs = 5700, now = Date.now
+  identifierResolver = null, tenraiProvider = null, youtubeSearchProvider = null,
+  deadlineMs = 5700, now = Date.now
 }) {
   const attempts = [], streams = [], seen = new Set(), ttls = [];
   let resolved = parsed && typeof parsed === "object" ? { ...parsed } : null;
@@ -174,15 +176,19 @@ export async function resolveTrailer({
     })();
   }
 
-  const appendProviderChoice = (items, source) => {
-    if (!items.length) return;
-    const stream = asStream(items[0], source);
-    const key = dedupeKey(stream);
-    if (key && seen.has(key)) return;
-    if (key) seen.add(key);
-    streams.push(stream);
-    const ttl = Number(items[0].cacheTtlSeconds);
-    if (Number.isFinite(ttl) && ttl >= 0) ttls.push(ttl);
+  const appendProviderChoices = (items, source, maxCount = 1) => {
+    let added = 0;
+    for (const item of items) {
+      if (added >= maxCount) break;
+      const stream = asStream(item, source);
+      const key = dedupeKey(stream);
+      if (key && seen.has(key)) continue;
+      if (key) seen.add(key);
+      streams.push(stream);
+      const ttl = Number(item.cacheTtlSeconds);
+      if (Number.isFinite(ttl) && ttl >= 0) ttls.push(ttl);
+      added++;
+    }
   };
 
   // Start TMDB immediately whenever the incoming metadata has a usable ID.
@@ -244,18 +250,33 @@ export async function resolveTrailer({
     return runProvider("Tenrai anime", tenraiProvider, "Tenrai", { ...resolved, type }, budgets.tenrai);
   })();
 
-  const [imdbItems, tenraiItems, tmdbItems] = await Promise.all([
+  // Global discovery is identity-gated. Wait for exact ID crosswalks so a
+  // stale or conflicting TMDB mapping cannot select another title's trailer.
+  const youtubeSearchPromise = (async () => {
+    if (!youtubeSearchProvider) return [];
+    await Promise.all([imdbMappingPromise, enrichmentPromise]);
+    if (!resolved.tmdbId) return [];
+    return runProvider(
+      "YouTube Global", youtubeSearchProvider, "YouTube Global",
+      { ...resolved, type }, budgets.youtubeSearch
+    );
+  })();
+
+  const [imdbItems, tenraiItems, tmdbItems, youtubeSearchItems] = await Promise.all([
     imdbPromise,
     tenraiPromise,
-    tmdbAfterEnrichment
+    tmdbAfterEnrichment,
+    youtubeSearchPromise
   ]);
   // Preserve a stable user-facing provider order regardless of completion order.
-  appendProviderChoice(imdbItems, "IMDb");
-  appendProviderChoice(tenraiItems, "Tenrai");
-  appendProviderChoice(tmdbItems, "TMDB");
+  appendProviderChoices(imdbItems, "IMDb");
+  appendProviderChoices(tenraiItems, "Tenrai");
+  appendProviderChoices(tmdbItems, "TMDB");
+  appendProviderChoices(youtubeSearchItems, "YouTube Global", 2);
 
   const order = new Map([
-    ["ID enrichment", 0], ["TMDB external IDs", 1], ["IMDb", 2], ["Tenrai anime", 3], ["TMDB", 4]
+    ["ID enrichment", 0], ["TMDB external IDs", 1], ["IMDb", 2],
+    ["Tenrai anime", 3], ["TMDB", 4], ["YouTube Global", 5]
   ]);
   attempts.sort((a, b) => (order.get(a.provider) ?? 99) - (order.get(b.provider) ?? 99));
 
@@ -263,8 +284,9 @@ export async function resolveTrailer({
   const ttl = ttls.length ? Math.min(...ttls) : 300;
   return finish(
     streams[0].name.includes("IMDb") ? "IMDb" :
-      streams[0].name.includes("Tenrai") ? "Tenrai" : "TMDB",
+      streams[0].name.includes("Tenrai") ? "Tenrai" :
+        streams[0].name.includes("TMDB") ? "TMDB" : "YouTube Global",
     Math.max(0, ttl),
-    streams.slice(0, 3)
+    streams.slice(0, 5)
   );
 }

@@ -1,54 +1,73 @@
 # TrailerPlus
 
-**An ID-aware trailer discovery and playback addon for Nuvio and AIOMetadata.**
+**Version 5.5.0 · An ID-aware, region-aware trailer discovery addon for Nuvio and AIOMetadata.**
 
-TrailerPlus 5.4.3 returns one eligible trailer using an identity-aware, playback-region-aware provider chain:
+TrailerPlus returns a compact, ordered fallback pack of up to **five** trailer choices. The existing manifest ID remains `com.trailerflow.nuvio`, so installations can update in place.
 
-1. **IMDb — primary for all content.** Uses the incoming IMDb title ID and returns a direct IMDb MP4/HLS playback URL when available.
-2. **Tenrai — first fallback for confirmed anime.** TrailerPlus translates exact provider-ID crosswalks to a MyAnimeList ID, then searches Tenrai before TMDB.
-3. **TMDB — fallback for regular content and second fallback for confirmed anime.** Regular movies and series retain IMDb → TMDB. Anime uses IMDb → Tenrai → TMDB.
+## Provider order
 
-Tenrai candidates are selected in language tiers: explicit English-dub / English-trailer metadata first, metadata-ambiguous candidates second, and clearly original-language candidates last. Every candidate is preflight-inspected; definitively unavailable, private, non-embeddable, or confirmed SD / 480p-or-lower videos are rejected before selection. If no English candidate survives, an eligible original-language trailer can be selected. Tenrai's API does not expose a guaranteed audio-language field for each video, so language classification is conservative and based on provider metadata/title text, not a claim about the actual audio track.
+1. **IMDb** — primary source for all movies and series. Exact incoming IMDb IDs are resolved first; direct playback URLs are inspected for usable HD renditions.
+2. **Tenrai** — first fallback for positively identified anime only. TrailerPlus maps exact provider IDs to a MyAnimeList ID; English-dub / English-trailer metadata is preferred before ambiguous and original-language candidates.
+3. **TMDB** — metadata-linked YouTube trailer fallback. For series episode requests, episode videos are tried before season and series videos.
+4. **YouTube Global** — an additional search-based fallback for movies and series. It uses the exact TMDB identity obtained from the incoming IMDb, TMDB, TVDB, Kitsu, MAL, AniList or AniDB ID crosswalks. It does not guess the movie from an unverified title.
 
-There is no KinoCheck integration, request, fallback, website card, status entry, logo, or API key.
+IMDb, Tenrai and TMDB contribute at most one candidate each. YouTube Global can contribute up to two independently ranked candidates. Duplicate YouTube IDs and direct URLs are removed.
 
-## Playback contract
+## Global search and regional replacement
 
-The addon responds to `/stream/{type}/{videoId}.json` with the standard Stremio/Nuvio stream envelope and returns up to three ordered stream choices: IMDb first, Tenrai for exact-mapped anime only, then TMDB. Each provider contributes at most one playable candidate, and duplicate YouTube IDs or direct URLs are removed. YouTube IDs use the native `ytId` field; direct file results use `url`. Nuvio resolves YouTube playback on the device.
+YouTube Global uses the official YouTube Data API:
 
-A server-side preflight cannot guarantee that a video will play in the viewer's country/account/device. If a local playback restriction appears only after Nuvio starts playback, the addon cannot observe that failure because the current stream contract provides no playback-failure callback. In that case the server cannot automatically switch trailers after playback has begun.
+- Search the configured playback country first (Render is configured for `RO`).
+- Require embeddable, HD search results.
+- Hydrate candidate IDs and verify their title, year, duration and embeddability.
+- Rank by canonical-title match, release-year consistency, production-company / channel relevance, official-trailer wording and inspected playback resolution.
+- Reject reviews, reactions, recaps, fan edits, unrelated clips, duplicate trailers, non-embeddable videos and confirmed SD candidates.
+- If the regional search has no acceptable candidate, perform a worldwide search. A worldwide result is only accepted when the player preflight positively confirms that it is viewable in the configured playback country at 720p or higher.
 
-## Exact anime identity
+A worldwide search is a search for a different upload that is available in the viewer's region. It does **not** bypass a studio's country restriction, remove rights restrictions, or unlock the original video.
 
-AIOMetadata normally calls the addon with an IMDb ID. TrailerPlus attempts IMDb immediately, then enriches the exact incoming ID through provider crosswalks. A positively resolved MAL ID is the only signal that activates the Tenrai anime route. No title-only anime guessing is used.
+The YouTube Data API's `search.list` filters support region-specific results, embeddability and HD definition. TrailerPlus caps daily search calls to protect the API's separate search quota. The default cap is 60 searches per Pacific calendar day; the configured maximum is 100. A process-local counter resets at midnight America/Los_Angeles. Search results are cached, and a short negative cache avoids repeatedly searching titles with no suitable result.
 
-## Series and episode matching
+## Identity and quality rules
 
-For series requests with both season and episode numbers, TMDB is queried in relevance order: episode videos first, then season videos, then series-level videos. An empty, unavailable, or unusable episode result does not block broader trailer discovery. IMDb remains title-level because its primary video collection is attached to the title.
+- Exact incoming IDs are cross-referenced before YouTube Global runs. If identity enrichment detects a conflicting external-ID mapping, the conflicting TMDB identity is quarantined.
+- Canonical TMDB title and release year are used for matching; title similarity alone is not enough to map an unrelated upload.
+- YouTube Global requires the Data API to classify the candidate as embeddable and HD. A positive player inspection is used to verify observed resolution.
+- Regional search results may remain eligible when player resolution metadata is inconclusive, because the search itself was scoped to the playback country and HD. They are never represented as verified 1080p unless the player inspection actually reports that resolution.
+- Worldwide replacements in a configured region require a positive target-region playback inspection and at least 720p.
+- IMDb prefers verified 1080p or higher; TMDB and Tenrai preserve their existing rules of rejecting confirmed SD / 480p-or-lower results while allowing unknown resolution where appropriate.
+- Tenrai remains gated by an exact MAL ID; no title-only anime guessing is used.
+- KinoCheck is not used as a provider or accepted as a global-search channel.
 
-## Quality and selection
+## Nuvio playback contract and limitation
 
-- Prefer verified 1080p and higher where provider metadata exposes quality.
-- Accept verified 720p HD.
-- Reject confirmed SD / 480p-or-lower candidates.
-- Keep genuinely unknown resolution eligible when the playback identifier is valid; label it as unverified.
-- Inspect YouTube candidates for the configured playback region before selecting them. Geo restrictions for that region are rejected; age/account checks remain inconclusive.
-- Treat final player/device playback as authoritative; a server-side preflight cannot guarantee playback after the device opens a stream.
-- Return a compact, ordered fallback pack (maximum three choices); never return duplicate video IDs or URLs.
+The addon responds to `/stream/{type}/{videoId}.json` using the standard `{ "streams": [...] }` envelope. YouTube videos are returned as native `ytId` streams; IMDb direct files use `url`. Nuvio resolves YouTube playback on the device.
 
-## Time budget
+A server-side availability check cannot guarantee playback for every device, logged-in account or later rights change. The current Nuvio stream contract does not send a playback-failure callback to the addon, so TrailerPlus cannot automatically observe a failure after playback starts. Returning ordered alternate choices gives the client other options, but it does not promise automatic switching.
 
-The default resolution deadline is **5.7 seconds**, leaving a margin under AIOMetadata's documented 6-second trailer-addon timeout. IMDb now receives up to 2.5 seconds, identity enrichment up to 0.8 seconds, and TMDB up to 2.3 seconds. Confirmed anime reserve up to 0.9 seconds for Tenrai while preserving at least 1.5 seconds for the TMDB fallback. Regular titles no longer reserve unused Tenrai time, so that time stays available to IMDb/TMDB. For direct Nuvio installations with a longer request window, `RESOLUTION_TIMEOUT_MS` can be increased up to 28 seconds.
+## Timeouts and caching
 
-Provider preflight is deliberately bounded under catalog bursts: TMDB inspects at most three YouTube candidates, Tenrai at most four, and IMDb resolves at most three primary candidates per lookup. Valid candidates beyond the inspection window remain eligible only as unverified fallbacks. This prevents a single title lookup from fanning out into dozens of upstream requests while retaining fallback coverage.\n\nThe addon keeps empty results for only 45 seconds. AIOMetadata may maintain its own trailer cache; clear its cached result for a title when retesting a newly deployed version.
+The resolver retains its bounded provider deadlines under AIOMetadata's six-second trailer-addon window. YouTube Global receives up to 2.2 seconds after exact ID enrichment. Successful result caching remains bounded by the shortest provider cache TTL; empty stream packs are cached briefly. Search-provider metadata and candidate caches are process-local and are reset on service restart.
 
 ## Configuration
 
-Required for TMDB discovery and ID enrichment: `TMDB_API_KEY`.
+Required for the existing metadata fallback: `TMDB_API_KEY`.
 
-Optional: `PORT` (7000), `REQUEST_TIMEOUT_MS` (6500), `RESOLUTION_TIMEOUT_MS` (5700), `CACHE_TTL_SECONDS` (21600), `CACHE_MAX_ENTRIES` (1000), `PLAYBACK_REGION` (two-letter ISO country code; `RO` for Romania).
+Required to enable the new global search source: `YOUTUBE_API_KEY`.
 
-When configured, Tenrai's explicit `region_restriction.allowed/blocked` metadata and YouTube's country-scoped availability response are used to reject trailers unavailable in that market. Country-scoped verification is cached separately per region. IMDb direct CDN URLs receive a small ranged accessibility check; explicit access-denied or missing responses are rejected so the resolver can continue to Tenrai/TMDB. Identity enrichment runs alongside IMDb and identical mapping requests are coalesced during catalog bursts.
+Optional:
+
+| Variable | Default | Purpose |
+| --- | ---: | --- |
+| `PLAYBACK_REGION` | `RO` on Render | Two-letter playback country |
+| `YOUTUBE_DAILY_SEARCH_LIMIT` | `60` | Maximum YouTube `search.list` calls per Pacific day (0 disables search; max 100) |
+| `PORT` | `7000` | HTTP port |
+| `REQUEST_TIMEOUT_MS` | `6500` | Upstream request timeout |
+| `RESOLUTION_TIMEOUT_MS` | `5700` | Resolver deadline |
+| `CACHE_TTL_SECONDS` | `21600` | Main stream cache |
+| `CACHE_MAX_ENTRIES` | `1000` | Main cache size |
+
+The Render service already has `YOUTUBE_API_KEY` and `YOUTUBE_DAILY_SEARCH_LIMIT` environment-variable names configured; the key value is never returned by diagnostics.
 
 ## Development
 
@@ -58,4 +77,4 @@ npm test
 npm start
 ```
 
-Install using `https://trailerflow.onrender.com/manifest.json`. The manifest ID remains `com.trailerflow.nuvio` so existing installations can update in place.
+Install using `https://trailerflow.onrender.com/manifest.json`.
