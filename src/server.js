@@ -15,6 +15,7 @@ import { createImdbProvider } from "./providers/imdb.js";
 import { createTmdbProvider } from "./providers/tmdb.js";
 import { createTenraiProvider } from "./providers/tenrai.js";
 import { createYoutubeVerifier } from "./providers/youtube.js";
+import { createYoutubeSearchProvider } from "./providers/youtube-search.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(await readFile(join(here, "../manifest.json"), "utf8"));
@@ -34,6 +35,14 @@ const defaultTenraiProvider = createTenraiProvider({
 const defaultTmdbProvider = createTmdbProvider({
   apiKey: config.tmdbApiKey,
   timeoutMs: Math.max(config.requestTimeoutMs, 5000),
+  inspectYoutube: defaultYoutubeInspector,
+  regionCode: config.playbackRegion
+});
+const defaultYoutubeSearchProvider = createYoutubeSearchProvider({
+  youtubeApiKey: config.youtubeApiKey,
+  tmdbApiKey: config.tmdbApiKey,
+  dailySearchLimit: config.youtubeDailySearchLimit,
+  timeoutMs: Math.min(config.requestTimeoutMs, 2200),
   inspectYoutube: defaultYoutubeInspector,
   regionCode: config.playbackRegion
 });
@@ -76,7 +85,8 @@ export function createTrailerFlowServer({
   imdbProvider = defaultImdbProvider,
   tmdbProvider = defaultTmdbProvider,
   identifierResolver = defaultIdentifierResolver,
-  tenraiProvider = defaultTenraiProvider
+  tenraiProvider = defaultTenraiProvider,
+  youtubeSearchProvider = defaultYoutubeSearchProvider
 } = {}) {
   // Diagnostics belong to this server instance. Keeping this state inside the
   // factory prevents test servers (and any future embedded instances) from
@@ -287,20 +297,21 @@ export function createTrailerFlowServer({
           imdb: true,
           tmdb: Boolean(appConfig.tmdbApiKey),
           youtubeResolutionInspection: true,
-          tenraiAnimeTrailers: true
+          tenraiAnimeTrailers: true,
+          youtubeGlobalSearch: Boolean(appConfig.youtubeApiKey && appConfig.tmdbApiKey && Number(appConfig.youtubeDailySearchLimit) > 0)
         },
         resolutionPolicy: {
           primary: "IMDb",
-          fallback: "Confirmed anime: Tenrai → TMDB; regular content: TMDB",
-          providerOrder: ["IMDb", "Tenrai (confirmed anime only)", "TMDB"],
+          fallback: "Confirmed anime: Tenrai → TMDB → YouTube Global; regular content: TMDB → YouTube Global",
+          providerOrder: ["IMDb", "Tenrai (confirmed anime only)", "TMDB", "YouTube Global"],
           selectionStrategy: "ordered-provider-fallback-pack",
-          maxStreamsPerRequest: 3,
+          maxStreamsPerRequest: 5,
           mixesProviders: true,
           imdbPreferredVerifiedHeight: 1080,
           imdbAllowsUnknownResolution: true,
           imdbRejectsConfirmedBelowHd: true,
           resolutionDeadlineMs: appConfig.resolutionTimeoutMs,
-          providerBudgetsMs: { imdb: Math.floor(appConfig.resolutionTimeoutMs * 2500 / 5700), idEnrichment: Math.floor(appConfig.resolutionTimeoutMs * 1600 / 5700), tmdb: Math.floor(appConfig.resolutionTimeoutMs * 2300 / 5700), tenrai: Math.floor(appConfig.resolutionTimeoutMs * 900 / 5700), minimumTmdbFallback: Math.floor(appConfig.resolutionTimeoutMs * 1500 / 5700) },
+          providerBudgetsMs: { imdb: Math.floor(appConfig.resolutionTimeoutMs * 2500 / 5700), idEnrichment: Math.floor(appConfig.resolutionTimeoutMs * 1600 / 5700), tmdb: Math.floor(appConfig.resolutionTimeoutMs * 2300 / 5700), tenrai: Math.floor(appConfig.resolutionTimeoutMs * 900 / 5700), youtubeGlobalSearch: Math.floor(appConfig.resolutionTimeoutMs * 2200 / 5700), minimumTmdbFallback: Math.floor(appConfig.resolutionTimeoutMs * 1500 / 5700) },
           emptyResultCacheTtlSeconds: 45,
           tmdbRequiresVerifiedResolution: false,
           tmdbAllowsUnknownResolution: true,
@@ -314,21 +325,24 @@ export function createTrailerFlowServer({
           playbackRegion: appConfig.playbackRegion || null,
           regionAwareCandidateFiltering: Boolean(appConfig.playbackRegion),
           youtubeAvailabilityInspection: appConfig.playbackRegion
-            ? "best-effort target-region preflight for " + appConfig.playbackRegion + "; device resolves final playback"
-            : "region-independent best-effort; device resolves final playback"
+            ? "regional search first; worldwide fallback requires positive target-region HD preflight for " + appConfig.playbackRegion
+            : "worldwide search with best-effort player availability inspection",
+          worldwideFallbackRequiresVerifiedTargetRegionHd: Boolean(appConfig.playbackRegion),
+          youtubeSearchDailyLimit: Number(appConfig.youtubeDailySearchLimit) || 0
         },
         providerHealth: {
           imdb: typeof imdbProvider?.getStats === "function" ? imdbProvider.getStats() : null,
           identifierEnrichment: typeof identifierResolver?.getStats === "function" ? identifierResolver.getStats() : null,
           tenrai: typeof tenraiProvider?.getStats === "function" ? tenraiProvider.getStats() : null,
+          youtubeGlobalSearch: typeof youtubeSearchProvider?.getStats === "function" ? youtubeSearchProvider.getStats() : null,
         },
         performance: {
           cache: cacheStore.getStats(),
           inFlightResolutions: singleFlightStore.size
         },
         integration: "aiometadata-trailer-projection-v1",
-        clientCompatibility: { stremioProtocol: true, nuvio: true, aiometadata: true, aiometadataDefaultTimeoutMs: 6000, responseShape: "{ streams: [] }", orderedTrailerFallbacks: true, maxTrailerChoices: 3 },
-        qualityPolicy: "prefer-verified-hd; allow-unknown-resolution; reject-confirmed-sd; tenrai-confirmed-anime-only; english-dub-first-then-original-language"
+        clientCompatibility: { stremioProtocol: true, nuvio: true, aiometadata: true, aiometadataDefaultTimeoutMs: 6000, responseShape: "{ streams: [] }", orderedTrailerFallbacks: true, maxTrailerChoices: 5 },
+        qualityPolicy: "prefer-verified-hd; allow-unknown-resolution; reject-confirmed-sd; tenrai-confirmed-anime-only; exact-id-youtube-global-search; region-first-with-target-region-hd-worldwide-fallback; english-dub-first-then-original-language"
       }, 0, 200, "no-store");
 
       const parts = url.pathname.split("/");
@@ -406,6 +420,7 @@ export function createTrailerFlowServer({
           tmdbProvider,
           identifierResolver,
           tenraiProvider,
+          youtubeSearchProvider,
           deadlineMs: appConfig.resolutionTimeoutMs
         });
         const streams = Array.isArray(result?.streams) ? result.streams : [];
