@@ -1,91 +1,73 @@
 # TrailerFlow architecture
 
-## Nuvio contract
+## Nuvio and AIOMetadata contract
 
-TrailerFlow implements the Nuvio stream resource:
+TrailerFlow implements:
 
-- GET /manifest.json
-- GET /stream/{type}/{videoId}.json
+- `GET /manifest.json`
+- `GET /stream/{type}/{videoId}.json`
 
-The manifest declares movie and series types, IMDb tt IDs, and a stream resource. Responses use the { "streams": [...] } shape. IMDb returns direct playable URLs; TMDB fallback returns YouTube `ytId` entries. Every response includes CORS and HTTP cache headers.
+Responses use the standard `{ "streams": [...] }` envelope. Direct IMDb files use `url`; YouTube choices use native `ytId` values so Nuvio resolves playback on the client. The manifest identifier remains `com.trailerflow.nuvio`.
 
-Reference: https://nuvio.tv/docs/addon-protocol.
+## Ordered provider pipeline
 
-## Provider pipeline
+The resolver starts independent provider work concurrently where possible, then assembles results in a deterministic order:
 
-Provider resolution is sequential, never concurrent:
+1. **IMDb** — primary for all content, using the exact incoming IMDb title ID when available.
+2. **Tenrai** — only after an exact ID crosswalk confirms a MAL identity. English-dub / English-trailer metadata ranks ahead of ambiguous candidates, then original-language candidates.
+3. **TMDB** — external-ID mapping and video metadata. Series episode videos are tried before season and series videos.
+4. **YouTube Global** — additional fallback, gated by an exact, resolved TMDB ID. It contributes up to two results, after canonical identity and playback checks.
 
-1. If an IMDb ID is present, resolve IMDb first.
-2. Inspect the returned MP4/HLS playback data and keep only verified renditions at 1080p+.
-3. If at least one eligible IMDb rendition exists, return IMDb only and stop.
-4. If IMDb is missing, inaccessible, too slow, or only exposes SD/480p/unknown formats, discard its candidates and query TMDB.
-5. TMDB returns associated YouTube Trailer/Teaser candidate IDs after filtering obvious fan edits/unrelated content and explicit SD/480p-or-lower labels.
-6. TMDB candidates do not require independent resolution verification. Unknown/unverified resolution is allowed; explicit SD, 480p/480i, 360p/360i, 240p and 144p labels are rejected. A best-effort YouTube player inspection also rejects confirmed 480p-or-lower playback; inspection failures are fail-open and leave the candidate eligible. Available quality hints influence ranking only.
-7. No IMDb and TMDB candidates are ever mixed in one response.
+The output includes at most five unique streams: one each from IMDb, Tenrai and TMDB, plus up to two from YouTube Global. Duplicate video IDs and direct URLs are removed.
 
-For direct TMDB/TVDB IDs, TMDB is used directly because no IMDb ID is available.
+## Exact identity mapping
 
-## IMDb resolver
+Incoming IDs can be IMDb, TMDB, TVDB, Kitsu, MAL, AniList or AniDB. The existing identifier resolver uses exact provider crosswalks through TMDB, Kitsu and AniList. YouTube Global waits for identity enrichment and requires the resolved TMDB ID. It does not perform an unconstrained title-to-title mapping. TMDB canonical title, original title and release year are used to validate YouTube search results. Conflicting external-ID mappings quarantine the candidate TMDB identity.
 
-### Data-service request
+## YouTube Global discovery
 
-Arc's public source shows a POST to https://api.graphql.imdb.com/ with the header x-imdb-client-name: nuvio-tv. Its GraphQL operation requests title(id: $id), primaryVideos(first: 8), and the primary nodes' ids and playbackURLs (url, videoMimeType, videoDefinition).
+The provider uses the official YouTube Data API v3 and the configured `YOUTUBE_API_KEY`.
 
-The parser distinguishes three states:
+### Regional-first search
 
-- **Found**: primary video entries with playback encodings.
-- **Missing**: IMDb answered with an explicit empty primary-video edge list.
-- **Pending**: network refusal/failure, GraphQL error, changed schema, challenge page, or incomplete data.
+With `PLAYBACK_REGION` configured, the provider calls `search.list` with:
 
-An inconclusive request is not treated as a permanent missing result; it activates TMDB fallback.
+- `regionCode` set to the target country
+- `type=video`
+- `videoEmbeddable=true`
+- `videoDefinition=high`
+- a canonical title, release year and official-trailer query
 
-### Public-page fallback
+The Data API documents `regionCode` as returning search results that can be viewed in that country. Candidate IDs are hydrated with `videos.list`, checking embeddability, HD definition, duration, video title and channel metadata. A target-region YouTube player preflight rejects explicit unavailability and confirmed SD. An inconclusive player result can remain eligible only in the regional path, where the search itself was country-scoped and the Data API marked the video HD.
 
-When the data service is inconclusive, TrailerFlow parses the public IMDb title page's `__NEXT_DATA__` JSON and, if necessary, the individual video page. This is a server-side public-page request; it does not create a WebView, persist cookies, solve challenges, bypass access controls, or automate an authenticated session. If IMDb blocks the request, TMDB fallback is allowed.
+### Worldwide replacement search
 
-### Playback selection
+If the regional path has no acceptable candidate, the provider repeats the search without `regionCode`. A global result is not presumed to be playable in the viewer's country: when a playback region is configured, it must pass a positive player inspection scoped to that region and report at least 720p. This selects an alternate upload that is already viewable in the market; it does not bypass geographic rights restrictions.
 
-- Classify each playback URL from MIME type, file extension, and IMDb's definition label.
-- Recognize 4K/UHD, 2K/QHD, FHD/1080p, HD/720p, and SD/480p labels.
-- A progressive 4K MP4 is selected immediately.
-- Otherwise, start with the best progressive MP4 at 1080p or above.
-- Inspect at most two distinct HLS master URLs under a shared two-second budget.
-- Parse EXT-X-STREAM-INF variant resolutions; a variant must have a following URI.
-- Keep the HLS master URL, not a child rendition URL, so separate audio groups remain available.
-- HLS replaces MP4 only when its verified height is higher. At equal resolution, progressive MP4 wins for faster startup.
-- 1080p is the minimum eligible resolution. 720p, SD/480p and unknown resolutions are never selected.
+### Candidate ranking
 
-### Backoff and cache
+The provider rejects non-embeddable or non-HD uploads, confirmed SD, very short/long videos, conflicting title years, and obvious reviews, reactions, recaps, fan edits, compilations, music videos, clips and KinoCheck uploads. Remaining candidates rank by canonical title match, studio/channel metadata, official-trailer wording, inspected resolution and YouTube relevance order. Resolution is labelled verified only when the player inspection reports a height; API HD metadata is not mislabeled as verified 1080p.
 
-- HTTP 401/403/429 or GraphQL errors pause the IMDb data-service request for 30 minutes. The title-page fallback remains eligible.
-- Two consecutive transient data-service failures pause data-service requests for five minutes.
-- IMDb HD success cache: up to 30 minutes.
-- Successful cache entries contain only verified 1080p+ streams.
-- Negative results: five minutes.
-- Signed URL expiry is read from Expires, expires, expire, /expire/{epoch}/, or CloudFront Policy JSON. A 15-minute margin is applied.
+### Quota and cache
 
-## TMDB fallback
+The YouTube search endpoint has a separate default quota of 100 search calls per day. TrailerPlus uses a configurable process-local cap (default 60, maximum 100) and resets it at midnight America/Los_Angeles. The counter protects this Render instance; it is not a shared quota ledger across independent deployments or other applications using the same Google Cloud project. Candidate results are cached in memory; restart clears that cache and the process-local counter.
 
-TMDB's /find/{external_id} flow maps the IMDb ID to a movie or TV record. TrailerFlow then requests the relevant movie, show, or season video list. Video entries are deduplicated by YouTube ID. Explicit quality hints in the TMDB video name are used only to rank candidates; they do not establish verified resolution. Entries labelled SD, 480p/480i, 360p/360i, 240p, or 144p are rejected. Unknown resolution remains eligible so Nuvio's native YouTube player can choose its best available rendition. Remaining entries rank by name-based quality hint, official status, full trailer over teaser, then publication date. `official=false` is not a rejection criterion.
+## Quality and availability
 
-The adapter intentionally ignores TMDB's numeric `size` field because it does not prove the actual YouTube playback rendition.
+- IMDb prefers verified 1080p or higher; it inspects MP4/HLS renditions and falls back when missing, inaccessible or unsuitable.
+- TMDB and Tenrai reject confirmed SD / 480p-or-lower results while retaining their existing unknown-resolution behavior.
+- YouTube Global only returns API-classified HD videos; a positively inspected resolution is labelled as verified.
+- Region and account behavior can change between preflight and actual playback. Player/device playback remains authoritative.
 
-References: https://developer.themoviedb.org/docs/finding-data and https://developer.themoviedb.org/reference/movie-videos.
+## Known playback limitation
 
-## Matching rules
+The addon can preflight-check a candidate but cannot know whether a user's device or account later fails to play it. Nuvio's current stream contract does not send playback-failure events back to the addon. TrailerPlus therefore returns ordered alternative stream choices but cannot guarantee automatic switching after playback starts.
 
-- Decode the URL-encoded path segment before parsing.
-- Accept IMDb title IDs and Nuvio episode IDs in the tt…:season:episode form.
-- Use the root IMDb title ID for an episode request; IMDb Arc's resolver likewise resolves the title's primary trailer rather than an episode-specific clip.
-- Accept direct TMDB and TVDB IDs.
-- Reject malformed IDs rather than guessing a title.
+## References
 
-## Known limitations
-
-- IMDb's GraphQL service is undocumented and may change or refuse requests.
-- IMDb public-page parsing cannot reproduce Arc's in-app WebView behavior against WAF/bot challenges.
-- TMDB's video list is a candidate index. Unlike IMDb, TMDB candidates do not require independent 1080p verification. Best-effort YouTube inspection only rejects confirmed 480p-or-lower playback; unknown resolution is permitted.
-- A name-based TMDB quality label is only a ranking hint and is never represented as verified playback resolution.
-- YouTube player metadata is queried with a short timeout only to detect confirmed SD/480p playback. Failure to inspect is not a rejection reason.
-- TMDB requires a user-provided API key.
-- The cache is process-local and resets on restart.
+- Nuvio addon protocol: https://nuvio.tv/docs/addon-protocol
+- YouTube `search.list`: https://developers.google.com/youtube/data/reference/rest/v3/search/list
+- YouTube `videos.list`: https://developers.google.com/youtube/data/reference/rest/v3/videos/list
+- YouTube Data API quota: https://developers.google.com/youtube/data/determine_quota_cost
+- TMDB external-ID lookup: https://developer.themoviedb.org/docs/finding-data
+- TMDB movie video list: https://developer.themoviedb.org/reference/movie-videos
